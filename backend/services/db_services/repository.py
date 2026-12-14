@@ -1,0 +1,125 @@
+from sqlalchemy.orm import Session, joinedload
+from models import models
+
+#сервис для работы с бд
+
+class DBRepository:
+    @staticmethod
+    def get_all_users(db: Session):
+        return db.query(models.User).all()
+
+    @staticmethod
+    def get_user_by_id(db: Session, user_id: int):
+        return db.query(models.User).filter(models.User.id == user_id).first()
+
+    @staticmethod
+    def get_all_events(db: Session, category: str = None, source_type: str = None):
+        query = db.query(models.Event)
+        if category:
+            query = query.filter(models.Event.category == category)
+        if source_type:
+            query = query.filter(models.Event.source_type == source_type)
+        return query.all()
+
+    @staticmethod
+    def get_event_by_id(db: Session, event_id: int):
+        return db.query(models.Event).filter(models.Event.id == event_id).first()
+
+    @staticmethod
+    def create_event(db: Session, event_data: dict):
+        new_event = models.Event(**event_data)
+        db.add(new_event)
+        db.commit()
+        db.refresh(new_event)
+        return new_event
+
+    @staticmethod
+    def get_user_registrations(db: Session, user_id: int):
+        return (
+            db.query(models.Registration)
+            .options(joinedload(models.Registration.event))
+            .filter(models.Registration.user_id == user_id)
+            .all()
+        )
+
+    @staticmethod
+    def get_event_participants(db: Session, event_id: int):
+        return (
+            db.query(models.Registration)
+            .options(joinedload(models.Registration.user))
+            .filter(models.Registration.event_id == event_id)
+            .all()
+        )
+
+    @staticmethod
+    def register_user(db: Session, user_id: int, event_id: int):
+        existing = (
+            db.query(models.Registration)
+            .filter(
+                models.Registration.user_id == user_id,
+                models.Registration.event_id == event_id
+            )
+            .first()
+        )
+        if existing:
+            return existing
+
+        reg = models.Registration(
+            user_id=user_id,
+            event_id=event_id,
+            status="registered",
+            result_detail="Заявка подана",
+            progress_percent=25
+        )
+        db.add(reg)
+        db.commit()
+        db.refresh(reg)
+        return reg
+
+    @staticmethod
+    def update_registration_stage(
+        db: Session, 
+        reg_id: int, 
+        status: str, 
+        result_detail: str, 
+        progress_percent: int, 
+        certificate_url: str = None
+    ):
+        reg = db.query(models.Registration).filter(models.Registration.id == reg_id).first()
+        if reg:
+            reg.status = status
+            reg.result_detail = result_detail
+            reg.progress_percent = progress_percent
+            if certificate_url:
+                reg.certificate_url = certificate_url
+            db.commit()
+            db.refresh(reg)
+        return reg
+
+    @staticmethod
+    def get_active_banners(db: Session, user_id: int):
+        dismissed_ids = [
+            b.event_id for b in db.query(models.DismissedBanner)
+            .filter(models.DismissedBanner.user_id == user_id)
+            .all()
+        ]
+        query = db.query(models.Event).filter(models.Event.is_banner == True)
+        if dismissed_ids:
+            query = query.filter(~models.Event.id.in_(dismissed_ids))
+        return query.all()
+
+    @staticmethod
+    def dismiss_banner(db: Session, user_id: int, event_id: int):
+        existing = (
+            db.query(models.DismissedBanner)
+            .filter(
+                models.DismissedBanner.user_id == user_id,
+                models.DismissedBanner.event_id == event_id
+            )
+            .first()
+        )
+        if not existing:
+            banner = models.DismissedBanner(user_id=user_id, event_id=event_id)
+            db.add(banner)
+            db.commit()
+        return {"status": "ok"}
