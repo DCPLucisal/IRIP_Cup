@@ -252,6 +252,8 @@ class RawEvent:
     text: str                   # очищенный видимый текст страницы (для ИИ)
     lastmod: str | None
     jsonld: dict | None = None  # ld+json типа Event, если нашёлся
+    stages_list: str | None = None
+    structure_json: str | None = None
 
 
 def parse_robots(text: str) -> list[re.Pattern]:
@@ -427,19 +429,174 @@ class BaseScraper(ABC):
         return None
 
 
+import re
+from urllib.parse import urlsplit
+from bs4 import BeautifulSoup
+
+
 class CodenrockScraper(BaseScraper):
     source = "codenrock"
     site_name = "Codenrock"
     base_url = "https://codenrock.com"
     sitemap_url = "https://codenrock.com/sitemap.xml"
     probe_path = "/contests"
-    content_selector = "main"   
+    content_selector = "main"
+
+    
+    _calendar_cache: dict = {}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not hasattr(self, "_calendar_cache"):
+            self._calendar_cache = {}
 
     def is_event_url(self, url: str) -> bool:
         p = urlsplit(url)
         parts = [x for x in p.path.split("/") if x]
-        # только /contests/<slug>; /contests, /contests/<slug>/jury/ и прочее отбрасываем
-        return p.netloc == "codenrock.com" and len(parts) == 2 and parts[0] == "contests"
+        # Проверяем домен (с учетом возможного www.) и только путь /contests/<slug>
+        is_codenrock = p.netloc in ("codenrock.com", "www.codenrock.com")
+        return is_codenrock and len(parts) == 2 and parts[0] == "contests"
+
+    def _extract_stages_from_html(self, soup: BeautifulSoup) -> list[dict]:
+        """Извлекает массив этапов из JSON Next.js или встроенных <script>"""
+        
+        next_data = soup.find("script", id="__NEXT_DATA__")
+        if next_data and next_data.string:
+            try:
+                data = json.loads(next_data.string)
+                stack = [data]
+                while stack:
+                    curr = stack.pop()
+                    if isinstance(curr, dict):
+                        if "stages" in curr and isinstance(curr["stages"], list):
+                            return curr["stages"]
+                        stack.extend(curr.values())
+                    elif isinstance(curr, list):
+                        stack.extend(curr)
+            except Exception:
+                pass
+
+        # 2. Поиск JSON со "stages" в остальных тегах <script>
+        for script in soup.find_all("script"):
+            s_text = script.string or ""
+            if '"stages"' in s_text:
+                m = re.search(r'\{[^{}]*"stages"\s*:\s*(\[.*?\])\s*[,}]', s_text, re.DOTALL)
+                if m:
+                    try:
+                        stages = json.loads(m.group(1))
+                        if isinstance(stages, list) and stages:
+                            return stages
+                    except Exception:
+                        pass
+        return []
+
+    def _format_stages_text(self, stages: list[dict]) -> str:
+        """Форматирует этапы в понятный для LLM (Gemini) текст вместо мусора из regex"""
+        if not stages:
+            return ""
+        lines = ["\nЭТАПЫ И РАСПИСАНИЕ МЕРОПРИЯТИЯ:"]
+        sorted_stages = sorted(stages, key=lambda x: x.get("order", 0))
+        for idx, s in enumerate(sorted_stages, 1):
+            name = s.get("name", f"Этап {idx}")
+            desc = (s.get("description") or "").strip()
+            start = (s.get("startDate") or "")[:10]
+            end = (s.get("endDate") or "")[:10]
+            loc = s.get("location")
+
+            date_str = f" ({start} — {end})" if start and end and start != end else f" ({start or end})" if (start or end) else ""
+            lines.append(f"{idx}. {name}{date_str}")
+            if loc:
+                lines.append(f"   Локация: {loc}")
+            if desc:
+                lines.append(f"   Описание: {desc}")
+        return "\n".join(lines)
+
+    def parse(self, url: str, html: str, lastmod: str | None) -> RawEvent:
+        soup = BeautifulSoup(html, "html.parser")
+        
+        # 1. Вызываем базовый парсинг
+        raw = super().parse(url, html, lastmod)
+
+        # 2. Достаем массив этапов из встроенного JSON
+        stages = self._extract_stages_from_html(soup)
+
+        if stages:
+            sorted_stages = sorted(stages, key=lambda x: x.get("order", 0))
+            stages_text = self._format_stages_text(sorted_stages)
+
+            # Наполняем raw.text этапами с датами, чтобы LLM корректно сгенерировала summary
+            current_text = raw.text or getattr(raw, "og_description", "") or ""
+            if len(current_text) < 150 or stages_text not in current_text:
+                raw.text = (current_text + "\n" + stages_text)[:MAX_TEXT_CHARS]
+
+            # 3. Безопасно сохраняем данные под SQLite схему (если поля есть в RawEvent)
+            try:
+                # stages_list для БД: "Регистрация команд,Уровень «Прототип»,Финал: Демо-день"
+                names = [s.get("name", "").strip() for s in sorted_stages if s.get("name") and not s.get("isHidden")]
+                if hasattr(raw, "stages_list"):
+                    raw.stages_list = ",".join(names)
+                if hasattr(raw, "structure_json"):
+                    raw.structure_json = json.dumps(sorted_stages, ensure_ascii=False)
+
+                # Дедлайн регистрации
+                reg_stage = next((s for s in sorted_stages if "регистраци" in s.get("name", "").lower()), None)
+                if reg_stage and hasattr(raw, "deadline") and not getattr(raw, "deadline", None):
+                    raw.deadline = reg_stage.get("endDate") or reg_stage.get("startDate")
+            except Exception:
+                pass
+        else:
+            
+            parts: list[str] = []
+
+            # 1. Видимый текст <main> (если сайт его отдал)
+            if (raw.text or "").strip():
+                parts.append(raw.text.strip())
+
+            # 2. Описание из og:description / meta description
+            desc = (raw.og_description or "").strip()
+            if not desc:
+                meta_desc = soup.find("meta", attrs={"name": "description"})
+                desc = (meta_desc.get("content") or "").strip() if meta_desc else ""
+            if desc:
+                parts.append(desc)
+
+            # 3. Чистые поля из JSON-LD (Event) вместо сырых <script> с self.__next_f
+            if isinstance(raw.jsonld, dict):
+                ev = raw.jsonld
+                info = []
+                if ev.get("startDate"):
+                    info.append(f"Дата начала: {str(ev['startDate'])[:10]}")
+                if ev.get("endDate"):
+                    info.append(f"Дата окончания: {str(ev['endDate'])[:10]}")
+                mode = str(ev.get("eventAttendanceMode") or "")
+                if "Online" in mode:
+                    info.append("Формат: онлайн")
+                elif "Offline" in mode:
+                    info.append("Формат: очно")
+                elif "Mixed" in mode:
+                    info.append("Формат: гибрид")
+                loc = ev.get("location")
+                if isinstance(loc, dict) and loc.get("name"):
+                    info.append(f"Локация: {loc['name']}")
+                org = ev.get("organizer")
+                if isinstance(org, dict) and org.get("name"):
+                    info.append(f"Организатор: {org['name']}")
+                if ev.get("description") and ev["description"].strip() != desc:
+                    info.append(ev["description"].strip())
+                if info:
+                    parts.append("\n".join(info))
+
+            unique_parts = list(dict.fromkeys(p for p in parts if p))
+            raw.text = "\n\n".join(unique_parts)[:MAX_TEXT_CHARS]
+
+        return raw
+
+
+
+
+
+    
+
 
 
 SCRAPERS: dict[str, type[BaseScraper]] = {c.source: c for c in (CodenrockScraper,)}
