@@ -5,8 +5,10 @@
 """
 events_parser.py: автосбор мероприятий + ИИ-выжимка + премодерация (FastAPI + SQLite).
 
-Запуск сервера:  python backend\services\ai_services\ai_parsing.py --once
-Разовый прогон:  python backend\services\ai_services\ai_parsing.py --once --once
+ 
+Разовый прогон:  python backend\services\ai_services\ai_parsing.py --once 
+
+Запуск сервера:  python backend\services\ai_services\ai_parsing.py
 Требования: Python 3.10+.
 
 А также библиотеки -  установка в .venv через: pip install httpx apscheduler beautifulsoup4 python-dotenv fastapi uvicorn pydantic
