@@ -27,13 +27,25 @@ class DBRepository:
 
 
     @staticmethod
-    def get_all_events(db: Session, category: str = None, source_type: str = None):
+    def get_all_events(db: Session, category: str = None, source_type: str = None, user_group: str = None):
         query = db.query(models.Event)
         if category:
             query = query.filter(models.Event.category == category)
         if source_type:
             query = query.filter(models.Event.source_type == source_type)
-        return query.all()
+            
+        events = query.all()
+        
+        if user_group:
+            group_prefix = user_group.split("-")[0].upper()
+            events = [
+                e for e in events
+                if not e.target_groups 
+                or "ALL" in e.target_groups 
+                or group_prefix in [g.upper() for g in e.target_groups]
+            ]
+        return events
+
 
     @staticmethod
     def get_event_by_id(db: Session, event_id: int):

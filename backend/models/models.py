@@ -39,6 +39,8 @@ class Event(Base):
     is_banner = Column(Boolean, default=False)
     is_team_event = Column(Boolean, default=False)
     max_team_size = Column(Integer, default=1)
+    target_groups = Column(JSON, default=lambda: ["ALL"]) 
+
 
     registrations = relationship("Registration", back_populates="event")
 
