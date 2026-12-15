@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS events (
     external_url TEXT,
     is_banner INTEGER DEFAULT 0,
     is_team_event INTEGER DEFAULT 0,
-    max_team_size INTEGER DEFAULT 1
+    max_team_size INTEGER DEFAULT 1,
+    target_groups TEXT DEFAULT '["ALL"]'
 );
 
 CREATE TABLE IF NOT EXISTS registrations (
