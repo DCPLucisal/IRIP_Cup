@@ -17,20 +17,34 @@ CREATE TABLE IF NOT EXISTS events (
     stages_list TEXT DEFAULT 'Регистрация,Отбор,Финал',
     current_stage TEXT DEFAULT 'Регистрация',
     external_url TEXT,
-    is_banner INTEGER DEFAULT 0
+    is_banner INTEGER DEFAULT 0,
+    is_team_event INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS registrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     event_id INTEGER NOT NULL,
-    status TEXT DEFAULT 'registered', 
-    result_detail TEXT,               
+    team_name TEXT,
+    external_team_info TEXT,  
+    status TEXT DEFAULT 'registered',
+    result_detail TEXT,
     progress_percent INTEGER DEFAULT 25,
     certificate_url TEXT,
     FOREIGN KEY (user_id) REFERENCES users (id),
     FOREIGN KEY (event_id) REFERENCES events (id)
 );
+
+CREATE TABLE IF NOT EXISTS team_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    registration_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    is_captain INTEGER DEFAULT 0,
+    invite_status TEXT DEFAULT 'invited', 
+    FOREIGN KEY (registration_id) REFERENCES registrations (id),
+    FOREIGN KEY (user_id) REFERENCES users (id)
+);
+
 
 CREATE TABLE IF NOT EXISTS dismissed_banners (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

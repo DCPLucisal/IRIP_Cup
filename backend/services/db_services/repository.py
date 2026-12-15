@@ -34,13 +34,73 @@ class DBRepository:
         return new_event
 
     @staticmethod
-    def get_user_registrations(db: Session, user_id: int):
+    def create_registration(
+        db: Session,
+        user_id: int,
+        event_id: int,
+        team_name: str = None,
+        invited_user_ids: list[int] = None,
+        external_team_info: str = None
+    ):
+        reg = models.Registration(
+            user_id=user_id,
+            event_id=event_id,
+            team_name=team_name,
+            external_team_info=external_team_info,
+            status="registered",
+            result_detail="Заявка подана",
+            progress_percent=25
+        )
+        db.add(reg)
+        db.flush() 
+
+        # Если есть приглашенные студенты из СДО (вузовский турнир)
+        if invited_user_ids is not None:
+            db.add(models.TeamMember(
+                registration_id=reg.id,
+                user_id=user_id,
+                is_captain=True,
+                invite_status="accepted"
+            ))
+            for member_id in invited_user_ids:
+                if member_id != user_id:
+                    db.add(models.TeamMember(
+                        registration_id=reg.id,
+                        user_id=member_id,
+                        is_captain=False,
+                        invite_status="invited"
+                    ))
+
+        db.commit()
+        db.refresh(reg)
+        return reg
+    
+    @staticmethod
+    def get_user_invites(db: Session, user_id: int):
+        # Входящие уведомления-приглашения в команды для колокольчика в шапке
         return (
-            db.query(models.Registration)
-            .options(joinedload(models.Registration.event))
-            .filter(models.Registration.user_id == user_id)
+            db.query(models.TeamMember)
+            .options(
+                joinedload(models.TeamMember.registration)
+                .joinedload(models.Registration.event),
+                joinedload(models.TeamMember.registration)
+                .joinedload(models.Registration.user)
+            )
+            .filter(
+                models.TeamMember.user_id == user_id,
+                models.TeamMember.invite_status == "invited"
+            )
             .all()
         )
+    
+    @staticmethod
+    def respond_to_invite(db: Session, invite_id: int, accept: bool):
+        invite = db.query(models.TeamMember).filter(models.TeamMember.id == invite_id).first()
+        if invite:
+            invite.invite_status = "accepted" if accept else "declined"
+            db.commit()
+            db.refresh(invite)
+        return invite
 
     @staticmethod
     def get_event_participants(db: Session, event_id: int):
