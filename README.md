@@ -1,38 +1,53 @@
-# frontend
+# 9 ПРОТОТИП: ЗАПУСК, ПРОФИЛИ, СЦЕНАРИЙ
 
-This template should help get you started developing with Vue 3 in Vite.
+Репозиторий: `github.com/DCPLucisal/IRIP_Cup`. 
+Нужны **Python 3.13** или новее и **Node.js 22.18** или новее.
 
-## Recommended IDE Setup
+---
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+## Запуск
 
-## Recommended Browser Setup
-
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
-
-```sh
-npm install
+### Сервер (первый терминал)
+```bash
+cd backend
+python -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn main:app --port 8000
 ```
 
-### Compile and Hot-Reload for Development
-
-```sh
+### Интерфейс (второй терминал)
+```bash
+cd frontend
+npm ci
 npm run dev
 ```
 
-### Compile and Minify for Production
+Прототип откроется на `http://localhost:5173`. Базу с тестовыми данными сервер создаёт сам при первом запуске.
 
-```sh
-npm run build
-```
+---
+
+## Карточка сценария
+
+| Шаг | Кто | Что сделать | Что получится |
+| :---: | :--- | :--- | :--- |
+| **1** | Петров, организатор | Создать «Демо-хакатон» из пресета «Страница регистрации», указать дедлайн, включить баннер, опубликовать | Студенты видят событие в баннере и на вкладке «Вузовские» |
+| **2** | Иванов, студент | Ввести название команды, пригласить Козлову, отправить с телефоном «123». Исправить номер, отправить, перезагрузить страницу | На «123» показана ошибка. Исправленная заявка принята и не пропала |
+| **3** | Козлова, с телефона | Открыть приглашение, нажать «Принять» | Козлова в составе команды |
+| **4** | Смирнова, преподаватель | Открыть «Мои команды», скачать CSV | В файле Иванов и Козлова |
+| **5** | Петров, затем Иванов | Поставить обоим статус «Победитель», выдать PDF. Войти как Иванов и скачать сертификат | PDF с ФИО Иванова, событием и результатом |
+
+
+## Тестовые профили
+
+Пароли не нужны, профиль выбирается на верхней панели.
+
+| Роль | Профиль | Группа или подразделение |
+| :--- | :--- | :--- |
+| Студент, капитан | Иванов Алексей Сергеевич | ИКБО-01-23 |
+| Студент, участник команды | Козлова Мария Игоревна | ИКБО-01-23 |
+| Студент из другой группы | Соколов Артем Павлович | ИКБО-02-23 |
+| Преподаватель | Смирнова Елена Викторовна | Кафедра индустриального программирования |
+| Организатор | Петров Дмитрий Андреевич | СНО ИРИП / Оргкомитет |
+
+---
