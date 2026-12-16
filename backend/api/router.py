@@ -1,13 +1,25 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Optional, Union
 import io
 import csv
 
 from core.database import get_db
 from schemas import schemas
-from services.db_service.repository import DBRepository
+from services.db_services.repository import DBRepository
+import json
+import os
+import uuid
+from fastapi import UploadFile, File, Form
+from services.cert_service.generator import generate_certificate_pdf
+
+STATUS_DEFAULT_LABELS = {
+    "winner": "Победитель",
+    "prize_winner": "Призёр",
+    "finalist": "Финалист",
+    "participant": "Участник",
+}
 
 router = APIRouter(prefix="/api", tags=["Main API"])
 
@@ -148,3 +160,148 @@ async def ai_generate_event_block(payload: schemas.AIGenerateTextRequest):
     return {
         "generated_text": f"Структурированное описание мероприятия по запросу: {payload.keywords}"
     }
+@router.post("/events/{event_id}/issue-certificates")
+async def issue_event_certificates(
+    event_id: int,
+    blocks_json: str = Form(...),
+    participants_json: str = Form("[]"),
+    bg_file: Union[UploadFile, str, None] = File(None),
+    csv_table: Union[UploadFile, str, None] = File(None),
+    db: Session = Depends(get_db),
+):
+    event = DBRepository.get_event_by_id(db, event_id)
+    if not event:
+        raise HTTPException(status_code=404, detail="Мероприятие не найдено")
+
+    try:
+        blocks = json.loads(blocks_json)
+        participants_payload = json.loads(participants_json)
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"Некорректный формат JSON: {e}")
+
+    # Сохраняем фоновое изображение шаблона, если реально передан файл
+    bg_path = None
+    if isinstance(bg_file, UploadFile) and bg_file.filename:
+        os.makedirs("static/cert_templates", exist_ok=True)
+        ext = os.path.splitext(bg_file.filename)[1] or ".png"
+        bg_path = os.path.join("static/cert_templates", f"bg_{event_id}_{uuid.uuid4().hex[:6]}{ext}")
+        with open(bg_path, "wb") as f:
+            f.write(await bg_file.read())
+
+    # Если организатор загрузил CSV-ведомость (ФИО/Email + Статус + Результат), сопоставляем со студентами СДО
+    if isinstance(csv_table, UploadFile) and csv_table.filename:
+        raw_bytes = await csv_table.read()
+        text_content = raw_bytes.decode("utf-8-sig", errors="ignore")
+        lines = text_content.splitlines()
+        if lines:
+            delimiter = ";" if ";" in lines[0] else ","
+            reader = csv.DictReader(io.StringIO(text_content), delimiter=delimiter)
+
+            all_regs = DBRepository.get_event_participants(db, event_id)
+            participants_payload = []
+
+            for row in reader:
+                row_name = (row.get("full_name") or row.get("ФИО") or "").strip().lower()
+                row_email = (row.get("email") or row.get("Email") or "").strip().lower()
+                raw_status = (row.get("status") or row.get("Статус") or "participant").strip().lower()
+
+                status_map = {
+                    "победитель": "winner",
+                    "winner": "winner",
+                    "призер": "prize_winner",
+                    "призёр": "prize_winner",
+                    "prize_winner": "prize_winner",
+                    "финалист": "finalist",
+                    "finalist": "finalist",
+                    "участник": "participant",
+                    "participant": "participant",
+                }
+                norm_status = status_map.get(raw_status, "participant")
+                detail = (row.get("result_detail") or row.get("Результат") or STATUS_DEFAULT_LABELS[norm_status]).strip()
+
+                for reg in all_regs:
+                    u_name = (reg.user.full_name if reg.user else "").strip().lower()
+                    u_email = (reg.user.email if reg.user else "").strip().lower()
+                    if (row_email and row_email == u_email) or (row_name and row_name == u_name):
+                        participants_payload.append({
+                            "id": reg.id,
+                            "status": norm_status,
+                            "result_detail": detail,
+                        })
+                        break
+
+    certs_output_dir = "static/certificates"
+    issued_items = []
+    all_regs = DBRepository.get_event_participants(db, event_id)
+
+    for item in participants_payload:
+        reg_id = item.get("id")
+        status = item.get("status", "participant")
+        result_detail = item.get("result_detail") or STATUS_DEFAULT_LABELS.get(status, "Участник")
+
+        reg = next((r for r in all_regs if r.id == reg_id), None)
+        if not reg or not reg.user:
+            continue
+
+        # Генерируем персональный PDF для капитана / индивидуального участника
+        ctx = {
+            "user_id": reg.user.id,
+            "full_name": reg.user.full_name,
+            "group": reg.user.group_or_dept or "",
+            "team_name": reg.team_name or "Индивидуальное участие",
+            "event_title": event.title,
+            "result_detail": result_detail,
+        }
+        filename, _ = generate_certificate_pdf(certs_output_dir, blocks, ctx, bg_path)
+        cert_url = f"/certificates/{filename}"
+
+        # Если командный хакатон — генерируем персональные PDF и для всех принятых участников команды
+        member_certs = {}
+        for member in reg.members:
+            if member.user_id != reg.user_id and member.invite_status == "accepted" and member.user:
+                m_ctx = {
+                    "user_id": member.user.id,
+                    "full_name": member.user.full_name,
+                    "group": member.user.group_or_dept or "",
+                    "team_name": reg.team_name or "",
+                    "event_title": event.title,
+                    "result_detail": result_detail,
+                }
+                m_file, _ = generate_certificate_pdf(certs_output_dir, blocks, m_ctx, bg_path)
+                member_certs[member.user_id] = f"/certificates/{m_file}"
+
+        issued_items.append({
+            "reg_id": reg.id,
+            "status": status,
+            "result_detail": result_detail,
+            "certificate_url": cert_url,
+            "member_certs": member_certs,
+        })
+
+    DBRepository.issue_certificates_for_event(db, event_id, issued_items)
+
+    return {
+        "status": "ok",
+        "issued_count": len(issued_items),
+        "items": issued_items,
+    }
+
+
+
+@router.get("/users/{user_id}/certificates")
+def get_user_certificates(user_id: int, db: Session = Depends(get_db)):
+    regs = DBRepository.get_user_registrations(db, user_id)
+    return [
+        {
+            "registration_id": r.id,
+            "event_id": r.event_id,
+            "event_title": r.event.title if r.event else "Мероприятие",
+            "category": r.event.category if r.event else "hackathon",
+            "team_name": r.team_name,
+            "status": r.status,
+            "result_detail": r.result_detail,
+            "certificate_url": r.certificate_url,
+        }
+        for r in regs
+        if r.certificate_url
+    ]

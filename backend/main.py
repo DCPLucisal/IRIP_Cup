@@ -1,3 +1,5 @@
+import os
+from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from core.database import engine, Base, SessionLocal
@@ -171,5 +173,9 @@ def seed_data():
     db.close()
 
 seed_data()
+
+app.include_router(main_router)
+os.makedirs("static/certificates", exist_ok=True)
+app.mount("/certificates", StaticFiles(directory="static/certificates"), name="certificates")
 
 app.include_router(main_router)

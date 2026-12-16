@@ -107,8 +107,11 @@
       <div class="participants-card">
         <div class="card-head">
           <h4>Ведомость участников</h4>
-          <span class="count-pill">{{ participants.length }} чел.</span>
-        </div>
+          <label class="mirea-btn-outline" style="font-size: 12px; padding: 4px 10px; cursor: pointer;">
+            {{ csvFile ? `Файл: ${csvFile.name}` : 'Загрузить CSV-список' }}
+            <input type="file" accept=".csv" @change="handleCsvUpload" hidden />
+         </label>
+      </div>
 
         <div class="participants-list">
           <div v-for="p in participants" :key="p.id" class="participant-row">
@@ -136,6 +139,10 @@
 import { ref, computed } from 'vue'
 
 const props = defineProps({
+  eventId: {
+    type: [Number, String],
+    required: true
+  },
   participants: {
     type: Array,
     default: () => []
@@ -185,10 +192,22 @@ const renderPreviewText = (rawText) => {
     .replace('{{result_detail}}', sample.result_detail || 'Участник')
 }
 
+const bgFile = ref(null)
+const csvFile = ref(null)
+const isIssuing = ref(false)
+
 const handleBgUpload = (e) => {
   const file = e.target.files?.[0]
   if (file) {
+    bgFile.value = file
     bgImage.value = URL.createObjectURL(file)
+  }
+}
+
+const handleCsvUpload = (e) => {
+  const file = e.target.files?.[0]
+  if (file) {
+    csvFile.value = file
   }
 }
 
@@ -224,12 +243,43 @@ const generateWithAI = () => {
   aiPrompt.value = ''
 }
 
-const issueAllCertificates = () => {
-  emit('issue-certificates', {
-    template_blocks: certBlocks.value,
-    has_custom_bg: Boolean(bgImage.value),
-    participants: props.participants
-  })
+const issueAllCertificates = async () => {
+  isIssuing.value = true
+  try {
+    const formData = new FormData()
+    formData.append('blocks_json', JSON.stringify(certBlocks.value))
+    formData.append(
+      'participants_json',
+      JSON.stringify(
+        props.participants.map((p) => ({
+          id: p.id,
+          status: p.status,
+          result_detail: p.result_detail
+        }))
+      )
+    )
+    if (bgFile.value) {
+      formData.append('bg_file', bgFile.value)
+    }
+    if (csvFile.value) {
+      formData.append('csv_table', csvFile.value)
+    }
+
+    const response = await fetch(`http://localhost:8000/api/events/${props.eventId}/issue-certificates`, {
+      method: 'POST',
+      body: formData
+    })
+
+    if (!response.ok) throw new Error('Ошибка генерации сертификатов')
+    const data = await response.json()
+    alert(`Готово! Сформировано и отправлено в ЛК студентов: ${data.issued_count} сертификат(ов).`)
+    emit('issue-certificates', data)
+  } catch (err) {
+    console.error(err)
+    alert('Не удалось сформировать сертификаты. Проверьте соединение с сервером.')
+  } finally {
+    isIssuing.value = false
+  }
 }
 </script>
 

@@ -3,6 +3,69 @@ from models import models
 
 class DBRepository:
     @staticmethod
+    def issue_certificates_for_event(
+        db: Session,
+        event_id: int,
+        issued_items: list[dict],
+    ):
+        """
+        Обновляет статусы и certificate_url у заявок и всех принятых участников команды.
+        issued_items: [{"reg_id": 1, "status": "winner", "result_detail": "1 место", "certificate_url": "/certificates/..."}]
+        """
+        updated_regs = []
+        for item in issued_items:
+            reg = (
+                db.query(models.Registration)
+                .options(joinedload(models.Registration.members))
+                .filter(
+                    models.Registration.id == item["reg_id"],
+                    models.Registration.event_id == event_id,
+                )
+                .first()
+            )
+            if not reg:
+                continue
+
+            reg.status = item["status"]
+            reg.result_detail = item["result_detail"]
+            reg.progress_percent = 100
+            reg.certificate_url = item["certificate_url"]
+
+            member_certs = item.get("member_certs", {})
+            for member in reg.members:
+                if member.user_id != reg.user_id and member.invite_status == "accepted":
+                    member_cert_url = member_certs.get(member.user_id, item["certificate_url"])
+                    existing_member_reg = (
+                        db.query(models.Registration)
+                        .filter(
+                            models.Registration.user_id == member.user_id,
+                            models.Registration.event_id == event_id,
+                        )
+                        .first()
+                    )
+                    if existing_member_reg:
+                        existing_member_reg.status = item["status"]
+                        existing_member_reg.result_detail = item["result_detail"]
+                        existing_member_reg.progress_percent = 100
+                        existing_member_reg.certificate_url = member_cert_url
+                    else:
+                        db.add(
+                            models.Registration(
+                                user_id=member.user_id,
+                                event_id=event_id,
+                                team_name=reg.team_name,
+                                status=item["status"],
+                                result_detail=item["result_detail"],
+                                progress_percent=100,
+                                certificate_url=member_cert_url,
+                            )
+                        )
+            updated_regs.append(reg)
+
+        db.commit()
+        return updated_regs
+
+    @staticmethod
     def get_all_users(db: Session):
         return db.query(models.User).all()
 
