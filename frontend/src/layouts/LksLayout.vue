@@ -35,7 +35,7 @@ const menuItems = [
           <div class="lks-brand-text">
             Личный кабинет<br />
             обучающегося<br />
-            РТУ МИРЭА
+            Университета
           </div>
         </div>
 
@@ -65,7 +65,7 @@ const menuItems = [
           <span>OK</span>
         </div>
         <div class="lks-copyright">
-          © 2026 МИРЭА — Российский технологический университет
+          © 2026 Университет
         </div>
       </div>
     </aside>

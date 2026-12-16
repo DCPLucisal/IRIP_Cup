@@ -66,7 +66,7 @@ function onUserSelect(event) {
             <div class="sdo-logo-slot">
               <slot name="logo"></slot>
             </div>
-            <span class="sdo-brand-title">Дистанционное обучение РТУ МИРЭА</span>
+            <span class="sdo-brand-title">Дистанционное обучение Университета</span>
           </div>
 
           <!-- Навигация -->

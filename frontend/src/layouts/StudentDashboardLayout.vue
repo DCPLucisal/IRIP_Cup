@@ -231,7 +231,7 @@ onMounted(() => {
             @click="goToStep('sdo')"
           >
             <span class="step-circle">1</span>
-            <span class="step-text">СДО РТУ МИРЭА (Мероприятия и регистрация)</span>
+            <span class="step-text">СДО РТУ Университета (Мероприятия и регистрация)</span>
           </button>
 
           <span class="step-arrow">→</span>
@@ -243,13 +243,13 @@ onMounted(() => {
             @click="goToStep('lks')"
           >
             <span class="step-circle">2</span>
-            <span class="step-text">ЛКС МИРЭА (Мои сертификаты и дипломы)</span>
+            <span class="step-text">ЛКС Университета (Мои сертификаты и дипломы)</span>
           </button>
         </div>
       </div>
     </div>
 
-    <!-- ЭКРАН 1: СДО РТУ МИРЭА -->
+    <!-- ЭКРАН 1: СДО Университета -->
     <BaseSdoLayout
       v-if="studentStep === 'sdo'"
       v-model:active-tab="sdoTab"
@@ -342,7 +342,7 @@ onMounted(() => {
       </div>
     </BaseSdoLayout>
 
-    <!-- ЭКРАН 2: ЛКС РТУ МИРЭА (МОИ СЕРТИФИКАТЫ) -->
+    <!-- ЭКРАН 2: ЛКС УНИВЕРСИТАТЕТА (МОИ СЕРТИФИКАТЫ) -->
     <LksLayout
       v-else
       :user-name="currentUser?.full_name || 'Студент'"

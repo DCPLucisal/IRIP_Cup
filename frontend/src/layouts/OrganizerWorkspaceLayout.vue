@@ -143,7 +143,7 @@ async function handlePublishEvent({ title, structure_json }) {
   try {
     const payload = {
       title: title || 'Новое мероприятие СДО',
-      description: 'Мероприятие создано в визуальном конструкторе СДО РТУ МИРЭА.',
+      description: 'Мероприятие создано в визуальном конструкторе СДО Университета.',
       category: eventMeta.value.category,
       deadline: eventMeta.value.deadline || null,
       stages_list: eventMeta.value.stages_list,
