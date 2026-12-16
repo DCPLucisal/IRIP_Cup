@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional, Union
+from services.ai_services.ai_parsing import parse_single_url, scrape_new_events, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+import httpx
 import io
 import csv
 
@@ -147,19 +149,42 @@ def get_active_banners(user_id: int, user_group: Optional[str] = None, db: Sessi
 def dismiss_banner(payload: schemas.BannerDismiss, db: Session = Depends(get_db)):
     return DBRepository.dismiss_banner(db, payload.user_id, payload.event_id)
 
-@router.post("/ai/parse-url")
-async def ai_parse_external_event(payload: schemas.AIParseRequest):
-    return {
-        "title": "Спарсенный хакатон (Демо)",
-        "description": f"Краткая выжимка ИИ по ссылке {payload.url}: призовой фонд, треки, дедлайны.",
-        "deadline": "30 декабря"
-    }
+@router.post("/ai/parse-url", response_model=schemas.EventOut)
+async def ai_parse_external_event(payload: schemas.AIParseRequest, db: Session = Depends(get_db)):
+    try:
+        event_data = await parse_single_url(payload.url)
+        return DBRepository.create_event(db, event_data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка парсинга: {str(e)}")
+
+@router.post("/ai/scrape/{source}")
+async def ai_scrape_source(source: str, db: Session = Depends(get_db)):
+    existing = {e.external_url for e in DBRepository.get_all_events(db) if e.external_url}
+    new_events = await scrape_new_events(source, existing)
+    created = [DBRepository.create_event(db, item) for item in new_events]
+    return {"status": "ok", "created_count": len(created), "events": created}
 
 @router.post("/ai/generate-template")
 async def ai_generate_event_block(payload: schemas.AIGenerateTextRequest):
-    return {
-        "generated_text": f"Структурированное описание мероприятия по запросу: {payload.keywords}"
-    }
+    if not LLM_API_KEY:
+        return {"generated_text": f"Официальное описание мероприятия: {payload.keywords}"}
+    
+    async with httpx.AsyncClient(timeout=30) as client:
+        r = await client.post(
+            f"{LLM_BASE_URL}/chat/completions",
+            headers={"Authorization": f"Bearer {LLM_API_KEY}"},
+            json={
+                "model": LLM_MODEL,
+                "messages": [
+                    {"role": "system", "content": "Ты помощник организатора студенческих мероприятий РТУ МИРЭА. Напиши краткий, структурированный и официальный текст для карточки мероприятия или диплома."},
+                    {"role": "user", "content": payload.keywords}
+                ]
+            }
+        )
+        r.raise_for_status()
+        text = r.json()["choices"][0]["message"]["content"]
+        return {"generated_text": text.strip()}
+
 @router.post("/events/{event_id}/issue-certificates")
 async def issue_event_certificates(
     event_id: int,
@@ -179,7 +204,6 @@ async def issue_event_certificates(
     except json.JSONDecodeError as e:
         raise HTTPException(status_code=400, detail=f"Некорректный формат JSON: {e}")
 
-    # Сохраняем фоновое изображение шаблона, если реально передан файл
     bg_path = None
     if isinstance(bg_file, UploadFile) and bg_file.filename:
         os.makedirs("static/cert_templates", exist_ok=True)
@@ -188,7 +212,6 @@ async def issue_event_certificates(
         with open(bg_path, "wb") as f:
             f.write(await bg_file.read())
 
-    # Если организатор загрузил CSV-ведомость (ФИО/Email + Статус + Результат), сопоставляем со студентами СДО
     if isinstance(csv_table, UploadFile) and csv_table.filename:
         raw_bytes = await csv_table.read()
         text_content = raw_bytes.decode("utf-8-sig", errors="ignore")
@@ -243,7 +266,6 @@ async def issue_event_certificates(
         if not reg or not reg.user:
             continue
 
-        # Генерируем персональный PDF для капитана / индивидуального участника
         ctx = {
             "user_id": reg.user.id,
             "full_name": reg.user.full_name,
@@ -255,10 +277,9 @@ async def issue_event_certificates(
         filename, _ = generate_certificate_pdf(certs_output_dir, blocks, ctx, bg_path)
         cert_url = f"/certificates/{filename}"
 
-        # Если командный хакатон — генерируем персональные PDF и для всех принятых участников команды
         member_certs = {}
         for member in reg.members:
-            if member.user_id != reg.user_id and member.invite_status == "accepted" and member.user:
+            if member.user_id != reg.user_id and member.user:
                 m_ctx = {
                     "user_id": member.user.id,
                     "full_name": member.user.full_name,
@@ -288,6 +309,7 @@ async def issue_event_certificates(
 
 
 
+
 @router.get("/users/{user_id}/certificates")
 def get_user_certificates(user_id: int, db: Session = Depends(get_db)):
     regs = DBRepository.get_user_registrations(db, user_id)
@@ -305,3 +327,10 @@ def get_user_certificates(user_id: int, db: Session = Depends(get_db)):
         for r in regs
         if r.certificate_url
     ]
+
+@router.patch("/events/{event_id}", response_model=schemas.EventOut)
+def update_event(event_id: int, event_data: dict, db: Session = Depends(get_db)):
+    updated = DBRepository.update_event(db, event_id, event_data)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Мероприятие не найдено")
+    return updated

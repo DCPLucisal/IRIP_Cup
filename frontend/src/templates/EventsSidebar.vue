@@ -1,115 +1,187 @@
-<!-- Всплывающее окно в основном разделе для показа текущих событий -->
-
-
 <template>
-  <aside class="events_sidebar">
-    <!-- Шапка виджета -->
-    <div class="sidebar_header">
-      <div class="header_title">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#19468D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-        </svg>
-        <h3>Ближайшие события</h3>
-      </div>
-      <span class="count_badge">{{ filteredList.length }}</span>
-    </div>
-
-    <div class="sidebar_tabs">
-      <button 
-        :class="['tab_btn', { active: activeTab === 'university' }]"
-        @click="activeTab = 'university'"
-      >
-        Вузовские
-      </button>
-      <button 
-        :class="['tab_btn', { active: activeTab === 'external_ai' }]"
-        @click="activeTab = 'external_ai'"
-      >
-        ✨ Внешние (AI)
-      </button>
-    </div>
-
-    <!-- Список карточек мероприятий -->
-    <div class="events_list" v-if="filteredList.length">
-      <div 
-        class="sidebar_event_card" 
-        v-for="event in filteredList" 
-        :key="event.id"
-      >
-        <div class="card_top">
-          <span :class="['cat_tag', event.category]">
-            {{ categoryNames[event.category] || 'Событие' }}
-          </span>
-          <span class="deadline_text" v-if="event.deadline">
-            до {{ event.deadline }}
-          </span>
+  <div class="events_drawer_wrapper" :class="{ open: isDrawerOpen }">
+    <!-- Выезжающая панель слева -->
+    <aside class="events_sidebar">
+      <!-- Шапка виджета -->
+      <div class="sidebar_header">
+        <div class="header_title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#19468D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+          <h3>Ближайшие события</h3>
         </div>
-
-        <h4 class="event_title" @click="$emit('open-event', event.id)">
-          {{ event.title }}
-        </h4>
-
-        <p class="event_short_desc">{{ event.description }}</p>
-
-        <div class="card_footer">
-          <span class="format_tag" v-if="event.source_type === 'university'">
-            {{ event.is_team_event ? `Команда (до ${event.max_team_size})` : 'Соло' }}
-          </span>
-          <span class="format_tag ai_tag" v-else>
-            Подборка ИИ
-          </span>
-
-          <!-- Кнопка для вузовского события -->
-          <button 
-            v-if="event.source_type === 'university'"
-            class="action_btn"
-            @click="$emit('register', event)"
-          >
-            {{ userRole === 'teacher' ? 'В жюри →' : 'Участвовать' }}
+        <div class="header_actions">
+          <span class="count_badge">{{ filteredList.length }}</span>
+          <button type="button" class="close_drawer_btn" title="Свернуть" @click="isDrawerOpen = false">
+            ✕
           </button>
-
-          <!-- Кнопка для внешнего хакатона -->
-          <a 
-            v-else
-            :href="event.external_url || '#'"
-            target="_blank"
-            class="action_btn external_btn"
-          >
-            На сайт ↗
-          </a>
         </div>
       </div>
-    </div>
 
-    <!-- Заглушка, если во вкладке пока пусто -->
-    <div class="empty_state" v-else>
-      В этой категории пока нет актуальных событий для вашей группы.
-    </div>
+      <!-- Вкладки: Вузовские / Внешние (AI) -->
+      <div v-if="userRole !== 'teacher'" class="sidebar_tabs">
+        <button
+          type="button"
+          :class="['tab_btn', { active: activeTab === 'university' }]"
+          @click="switchTab('university')"
+        >
+          Вузовские
+        </button>
+        <button
+          type="button"
+          :class="['tab_btn', { active: activeTab === 'external_ai' }]"
+          @click="switchTab('external_ai')"
+        >
+          Внешние (AI)
+        </button>
+      </div>
 
-    <!-- Кнопка перехода в полный каталог всех мероприятий вуза -->
-    <button class="all_events_btn" @click="$emit('view-all')">
-      Все мероприятия университета →
+      <!-- Список карточек мероприятий -->
+      <div class="events_list" v-if="filteredList.length">
+        <div
+          class="sidebar_event_card"
+          v-for="event in filteredList"
+          :key="event.id"
+        >
+          <div class="card_top">
+            <span :class="['cat_tag', event.category]">
+              {{ categoryNames[event.category] || 'Событие' }}
+            </span>
+            <span class="deadline_text" v-if="event.deadline">
+              до {{ event.deadline }}
+            </span>
+          </div>
+
+          <h4 class="event_title" @click="handleOpen(event.id)">
+            {{ event.title }}
+          </h4>
+          <p class="event_short_desc">{{ event.description }}</p>
+
+          <div class="card_footer">
+            <span class="format_tag" v-if="event.source_type === 'university'">
+              {{ event.is_team_event ? 'Команда (до ' + event.max_team_size + ')' : 'Соло' }}
+            </span>
+            <span class="format_tag ai_tag" v-else>
+              Подборка ИИ
+            </span>
+
+            <template v-if="event.source_type === 'university'">
+              <button
+                v-if="isRegistered(event.id)"
+                type="button"
+                class="action_btn registered_btn"
+                @click="handleRegister(event)"
+              >
+                {{ userRole === 'teacher' ? '✓ В жюри (Открыть)' : '✓ Заявка подана' }}
+              </button>
+              <button
+                v-else
+                type="button"
+                class="action_btn"
+                @click="handleRegister(event)"
+              >
+                {{ userRole === 'teacher' ? 'В жюри →' : 'Участвовать' }}
+              </button>
+            </template>
+
+
+            <a
+              v-else
+              :href="event.external_url || '#'"
+              target="_blank"
+              class="action_btn external_btn"
+            >
+              На сайт ↗
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Заглушка, если во вкладке пока пусто -->
+      <div class="empty_state" v-else>
+        {{ isAutoLoading ? 'ИИ-агент подбирает мероприятия с внешних площадок...' : 'В этой категории пока нет актуальных событий для вашей группы.' }}
+      </div>
+
+      <!-- Кнопка перехода в полный каталог -->
+      <button type="button" class="all_events_btn" @click="handleViewAll">
+        Все мероприятия университета →
+      </button>
+    </aside>
+
+    <!-- Вертикальный язычок слева экрана (нажал — выехало, нажал ещё раз — убралось) -->
+    <button
+      type="button"
+      class="drawer_handle_tab"
+      @click="isDrawerOpen = !isDrawerOpen"
+    >
+      <span class="handle_dot"></span>
+      <span>Мероприятия ({{ roleEvents.length }})</span>
     </button>
-  </aside>
+  </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
+import api from '../api/client'
+
+
 
 const props = defineProps({
   filter_events: {
     type: Array,
-    default: () => []
+    default: () => new Array()
+  },
+  userRegistrations: {
+    type: Array,
+    default: () => new Array()
   },
   userRole: {
     type: String,
-    default: 'student' // 'student' | 'teacher' | 'organizer'
+    default: 'student'
   }
 })
 
-defineEmits(['register', 'open-event', 'view-all'])
+const emit = defineEmits(['register', 'open-event', 'view-all', 'refresh'])
 
+watch(
+  () => props.userRole,
+  (newRole) => {
+    if (newRole === 'teacher') {
+      activeTab.value = 'university'
+    }
+  }
+)
+
+const roleEvents = computed(() => {
+  if (props.userRole === 'teacher') {
+    return props.filter_events.filter((e) => (e.source_type || 'university') === 'university')
+  }
+  return props.filter_events
+})
+
+
+const isDrawerOpen = ref(false)
 const activeTab = ref('university')
+const hasAutoScraped = ref(false)
+const isAutoLoading = ref(false)
+
+async function switchTab(tab) {
+  activeTab.value = tab
+  if (tab === 'external_ai' && !hasAutoScraped.value) {
+    hasAutoScraped.value = true
+    isAutoLoading.value = true
+    try {
+      const res = await api.scrapeEvents('all')
+      if (res.data && res.data.created_count > 0) {
+        emit('refresh')
+      }
+    } catch (err) {
+      console.warn('Фоновый ИИ-сбор не выполнен:', err)
+    } finally {
+      isAutoLoading.value = false
+    }
+  }
+}
 
 const categoryNames = {
   hackathon: 'Хакатон',
@@ -117,22 +189,102 @@ const categoryNames = {
   conference: 'Конференция'
 }
 
-// Автоматически фильтруем переданный массив по выбранной вкладке
-const filteredList = computed(() => {
-  return props.filter_events.filter(e => e.source_type === activeTab.value)
+
+
+const registeredEventIds = computed(() => {
+  return new Set(props.userRegistrations.map((r) => r.event_id))
 })
+
+function isRegistered(eventId) {
+  return registeredEventIds.value.has(eventId)
+}
+
+
+const filteredList = computed(() => {
+  return roleEvents.value.filter((e) => (e.source_type || 'university') === activeTab.value)
+})
+
+
+function handleOpen(eventId) {
+  isDrawerOpen.value = false
+  emit('open-event', eventId)
+}
+
+function handleRegister(event) {
+  isDrawerOpen.value = false
+  emit('register', event)
+}
+
+function handleViewAll() {
+  isDrawerOpen.value = false
+  emit('view-all')
+}
 </script>
 
 <style lang="css" scoped>
+.events_drawer_wrapper {
+  position: fixed;
+  top: 98px;
+  left: 0;
+  bottom: 0;
+  z-index: 95;
+  display: flex;
+  align-items: flex-start;
+  transform: translateX(-370px);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.events_drawer_wrapper.open {
+  transform: translateX(0);
+}
+
 .events_sidebar {
+  width: 370px;
+  max-width: 85vw;
+  height: 100%;
   background: #ffffff;
-  border: 1px solid #dbe2ef;
-  border-radius: 10px;
+  border-right: 1px solid #dbe2ef;
   padding: 16px;
-  box-shadow: 0 2px 10px rgba(25, 70, 141, 0.05);
+  box-shadow: 6px 0 24px rgba(15, 23, 42, 0.14);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  box-sizing: border-box;
+  pointer-events: auto;
+  overflow-y: auto;
+}
+
+.drawer_handle_tab {
+  pointer-events: auto;
+  margin-top: 130px;
+  background: #1f559e;
+  color: #ffffff;
+  border: none;
+  border-radius: 0 12px 12px 0;
+  padding: 16px 10px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  box-shadow: 2px 2px 10px rgba(31, 85, 158, 0.28);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 0.15s;
+}
+
+.drawer_handle_tab:hover {
+  background: #17427c;
+}
+
+.handle_dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
 }
 
 .sidebar_header {
@@ -154,6 +306,12 @@ const filteredList = computed(() => {
   color: #1e2952;
 }
 
+.header_actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .count_badge {
   background: #eef2ff;
   color: #2b4acb;
@@ -163,7 +321,15 @@ const filteredList = computed(() => {
   border-radius: 12px;
 }
 
-/* Вкладки */
+.close_drawer_btn {
+  background: transparent;
+  border: none;
+  font-size: 15px;
+  color: #64748b;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
 .sidebar_tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -191,11 +357,11 @@ const filteredList = computed(() => {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
-/* Карточки */
 .events_list {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex: 1;
 }
 
 .sidebar_event_card {
@@ -204,7 +370,6 @@ const filteredList = computed(() => {
   border-radius: 8px;
   padding: 12px;
   background: #fafcff;
-  transition: border-color 0.2s ease, transform 0.15s ease;
 }
 
 .sidebar_event_card:hover {
@@ -298,7 +463,6 @@ const filteredList = computed(() => {
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  transition: background 0.2s ease;
 }
 
 .action_btn:hover {
@@ -332,6 +496,7 @@ const filteredList = computed(() => {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  margin-top: auto;
   transition: all 0.2s ease;
 }
 

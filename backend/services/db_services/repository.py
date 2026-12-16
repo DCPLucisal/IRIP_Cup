@@ -33,7 +33,7 @@ class DBRepository:
 
             member_certs = item.get("member_certs", {})
             for member in reg.members:
-                if member.user_id != reg.user_id and member.invite_status == "accepted":
+                if member.user_id != reg.user_id:
                     member_cert_url = member_certs.get(member.user_id, item["certificate_url"])
                     existing_member_reg = (
                         db.query(models.Registration)
@@ -158,6 +158,16 @@ class DBRepository:
         external_team_info: str = None,
         submissions_json: dict = None
     ):
+        existing = (
+            db.query(models.Registration)
+            .filter(
+                models.Registration.user_id == user_id,
+                models.Registration.event_id == event_id
+            )
+            .first()
+        )
+        if existing:
+            return existing
         reg = models.Registration(
             user_id=user_id,
             event_id=event_id,
@@ -276,3 +286,15 @@ class DBRepository:
             db.add(banner)
             db.commit()
         return {"status": "ok"}
+
+    @staticmethod
+    def update_event(db: Session, event_id: int, update_data: dict):
+        event = db.query(models.Event).filter(models.Event.id == event_id).first()
+        if not event:
+            return None
+        for key, value in update_data.items():
+            if value is not None:
+                setattr(event, key, value)
+        db.commit()
+        db.refresh(event)
+        return event

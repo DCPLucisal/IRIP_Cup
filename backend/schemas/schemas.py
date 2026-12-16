@@ -48,6 +48,7 @@ class EventCreate(BaseModel):
 
 class EventOut(EventCreate):
     id: int
+    structure_json: Optional[Any] = None
 
     class Config:
         from_attributes = True

@@ -9,20 +9,18 @@
           placeholder="Название мероприятия (например: Хакатон ИРИП 2026)..."
         />
       </div>
-
       <div class="topbar-actions">
         <button type="button" class="btn-outline" @click="previewMode = !previewMode">
           {{ previewMode ? 'Режим редактора' : 'Предпросмотр сайта' }}
         </button>
         <button type="button" class="btn-primary" @click="emitPublish">
-          Сохранить и опубликовать
+          {{ initialEvent ? 'Сохранить изменения' : 'Сохранить и опубликовать' }}
         </button>
       </div>
     </div>
 
     <!-- Основная 3-колоночная рабочая область -->
     <div :class="['builder-workspace', { 'is-preview': previewMode }]">
-      
       <!-- ЛЕВАЯ КОЛОНКА: Элементы, Вкладки и Шаблоны -->
       <aside v-if="!previewMode" class="panel-card">
         <nav class="seg-tabs">
@@ -129,7 +127,6 @@
             <button type="button" class="btn-outline" @click="createTab">+ Вкладка</button>
             <button type="button" class="btn-outline" @click="groupSelectedTabs">В группу</button>
           </div>
-
           <div class="layers-tree">
             <div
               v-for="(tab, idx) in structure.tabs"
@@ -190,7 +187,7 @@
           :style="computePageStyle"
           @click.self="selectedId = null"
         >
-          <!-- Навигация вкладок микросайта (перемещается в зависимости от настройки) -->
+          <!-- Навигация вкладок микросайта -->
           <nav
             v-if="structure.pageStyle.navPosition !== 'hidden'"
             :class="['microsite-nav', `pos-${structure.pageStyle.navPosition}`]"
@@ -224,10 +221,10 @@
               <!-- 1. КОНТЕЙНЕР БЛОК (DIV) С ВЛОЖЕННЫМИ ЭЛЕМЕНТАМИ -->
               <template v-if="el.type === 'block'">
                 <p v-if="el.props.text" class="block-lead">{{ el.props.text }}</p>
-                
+
                 <div
                   class="block-children-grid"
-                                    :style="{
+                  :style="{
                     display: 'flex',
                     flexDirection: el.props.direction || 'column',
                     gap: (el.props.gap || 12) + 'px'
@@ -241,14 +238,11 @@
                     @click.stop="!previewMode && (selectedId = child.id)"
                   >
                     <span v-if="!previewMode && selectedId === child.id" class="el-tag">{{ child.name }}</span>
-
                     <p v-if="child.type === 'text'" class="el-text">{{ child.props.text }}</p>
-
                     <div v-else-if="child.type === 'input'" class="el-field">
                       <label>{{ child.props.label }}</label>
                       <input :type="child.props.inputType" :placeholder="child.props.placeholder" :disabled="!previewMode" />
                     </div>
-
                     <button
                       v-else-if="child.type === 'button'"
                       type="button"
@@ -257,21 +251,17 @@
                     >
                       {{ child.props.text }}
                     </button>
-
                     <div v-else-if="child.type === 'document'" class="el-doc">
                       [Файл] {{ child.props.text || 'Документ.pdf' }}
                     </div>
-
                     <div v-else-if="child.type === 'img'" class="el-img-box">
                       <img v-if="child.props.url" :src="child.props.url" alt="" />
                       <span v-else>Изображение</span>
                     </div>
-
                     <a v-else-if="child.type === 'link'" href="#" @click.prevent class="el-link">
                       {{ child.props.text || child.props.url }}
                     </a>
                   </div>
-
                   <div v-if="!previewMode && !(el.children && el.children.length)" class="empty-div-hint">
                     Пустой контейнер (div). Выделите его и добавьте элементы слева.
                   </div>
@@ -347,34 +337,28 @@
             <input v-model="selectedElement.name" class="ctrl-input" />
           </div>
 
-          <!-- Настройки контейнера Block (div) -->
           <div v-if="selectedElement.type === 'block'" class="field-group box-light">
             <label>Расположение элементов внутри блока</label>
             <select v-model="selectedElement.props.direction" class="ctrl-input">
               <option value="column">Вертикально (в столбец)</option>
               <option value="row">Горизонтально (в ряд / колонки)</option>
             </select>
-
             <label class="mt-6">Отступ между элементами: {{ selectedElement.props.gap || 12 }}px</label>
             <input type="range" min="4" max="32" v-model="selectedElement.props.gap" class="ctrl-range" />
-
             <label class="mt-6">Вводный текст блока (необязательно)</label>
             <input v-model="selectedElement.props.text" class="ctrl-input" />
           </div>
 
-          <!-- Текст / Подпись -->
           <div v-if="['text', 'button', 'link', 'document'].includes(selectedElement.type)" class="field-group">
             <label>Текст / Подпись</label>
             <textarea v-model="selectedElement.props.text" rows="2" class="ctrl-input"></textarea>
           </div>
 
-          <!-- Ссылка -->
           <div v-if="['link', 'img', 'document'].includes(selectedElement.type)" class="field-group">
             <label>URL-адрес</label>
             <input v-model="selectedElement.props.url" class="ctrl-input" placeholder="https://..." />
           </div>
 
-          <!-- Шрифт для текста -->
           <div v-if="selectedElement.type === 'text'" class="field-group">
             <label>Размер шрифта: {{ selectedElement.style.fontSize }}px</label>
             <input type="range" min="12" max="36" v-model="selectedElement.style.fontSize" class="ctrl-range" />
@@ -386,14 +370,11 @@
             </select>
           </div>
 
-          <!-- Настройки поля ввода (input) -->
           <div v-if="selectedElement.type === 'input'" class="field-group box-light">
             <label>Заголовок поля</label>
             <input v-model="selectedElement.props.label" class="ctrl-input" />
-
             <label class="mt-6">Подсказка</label>
             <input v-model="selectedElement.props.placeholder" class="ctrl-input" />
-
             <label class="mt-6">Тип поля</label>
             <select v-model="selectedElement.props.inputType" class="ctrl-input">
               <option value="text">Текст (text)</option>
@@ -404,13 +385,11 @@
               <option value="file">Файл</option>
               <option value="url">Ссылка</option>
             </select>
-
             <label class="mt-6">Куда сохранять</label>
             <select v-model="selectedElement.props.bindingType" class="ctrl-input">
               <option value="system_db">Стандартная регистрация (БД СДО)</option>
               <option value="custom_json">Дополнительное поле (JSON)</option>
             </select>
-
             <template v-if="selectedElement.props.bindingType === 'system_db'">
               <label class="mt-6">Поле профиля СДО</label>
               <select v-model="selectedElement.props.systemField" class="ctrl-input">
@@ -430,33 +409,27 @@
 
           <div class="divider"></div>
           <div class="subhead">Оформление элемента</div>
-
           <div class="row-between">
-                        <span>Фон блока</span>
+            <span>Фон блока</span>
             <input type="color" v-model="selectedElement.style.backgroundColor" />
           </div>
-
           <div class="row-between">
             <span>Цвет текста</span>
             <input type="color" v-model="selectedElement.style.color" />
           </div>
-
           <label>Скругление: {{ selectedElement.style.borderRadius }}px</label>
           <input type="range" min="0" max="24" v-model="selectedElement.style.borderRadius" class="ctrl-range" />
-
           <label>Отступы внутри: {{ selectedElement.style.padding }}px</label>
           <input type="range" min="0" max="36" v-model="selectedElement.style.padding" class="ctrl-range" />
 
           <div class="divider"></div>
           <div class="subhead">Свой CSS и ИИ-генерация</div>
-
           <textarea
             v-model="selectedElement.customCss"
             rows="3"
             class="ctrl-input code-font"
             placeholder="border: 1px solid #cbd5e1; box-shadow: 0 4px 12px rgba(0,0,0,0.06);"
           ></textarea>
-
           <input
             v-model="aiStylePrompt"
             class="ctrl-input"
@@ -470,22 +443,18 @@
         <!-- РЕЖИМ 2: Глобальные настройки микросайта (когда элемент не выбран) -->
         <div v-else class="panel-body">
           <div class="subhead">Внешний вид микросайта</div>
-
           <div class="row-between">
             <span>Фон страницы</span>
             <input type="color" v-model="structure.pageStyle.backgroundColor" />
           </div>
-
           <div class="row-between">
             <span>Акцентный цвет</span>
             <input type="color" v-model="structure.pageStyle.accentColor" />
           </div>
-
           <div class="field-group">
             <label>Фоновое изображение (URL)</label>
             <input v-model="structure.pageStyle.backgroundImage" class="ctrl-input" placeholder="https://..." />
           </div>
-
           <div class="field-group">
             <label>Расположение меню вкладок</label>
             <select v-model="structure.pageStyle.navPosition" class="ctrl-input">
@@ -495,7 +464,6 @@
               <option value="hidden">Скрыть меню (одностраничник)</option>
             </select>
           </div>
-
           <div class="field-group">
             <label>Глобальный CSS страницы</label>
             <textarea
@@ -512,14 +480,20 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-
+import { ref, computed, watch } from 'vue'
 import blockIcon from '../assets/block_element.png'
 import buttonIcon from '../assets/button_element.png'
 import documentIcon from '../assets/document_element.png'
 import imgIcon from '../assets/img_element.png'
 import inputIcon from '../assets/input_element.png'
 import linkIcon from '../assets/link_element.png'
+
+const props = defineProps({
+  initialEvent: {
+    type: Object,
+    default: null
+  }
+})
 
 const emit = defineEmits(['publish'])
 
@@ -537,13 +511,12 @@ const previewMode = ref(false)
 const eventTitle = ref('Хакатон «Кубок ИРИП 2026»')
 const aiStylePrompt = ref('')
 
-// Главная структура микросайта (улетает в structure_json в БД)
 const structure = ref({
   pageStyle: {
     backgroundColor: '#ffffff',
     accentColor: '#19468D',
     backgroundImage: '',
-    navPosition: 'top', // 'top' | 'left' | 'center' | 'hidden'
+    navPosition: 'top',
     customCss: ''
   },
   tabs: [
@@ -603,7 +576,7 @@ const structure = ref({
       title: 'Декларация',
       groupName: '',
       selectedForGroup: false,
-      elements: []
+      elements: new Array()
     }
   ]
 })
@@ -611,9 +584,24 @@ const structure = ref({
 const activeTabIndex = ref(0)
 const selectedId = ref(null)
 
+// Подгружаем реальные данные мероприятия, если открыли режим редактирования
+watch(
+  () => props.initialEvent,
+  (ev) => {
+    if (!ev) return
+    eventTitle.value = ev.title || ''
+    if (ev.structure_json && ev.structure_json.tabs) {
+      structure.value = JSON.parse(JSON.stringify(ev.structure_json))
+    }
+    activeTabIndex.value = 0
+    selectedId.value = null
+  },
+  { immediate: true }
+)
+
+
 const currentTab = computed(() => structure.value.tabs[activeTabIndex.value])
 
-// Поиск выбранного элемента (и в корне вкладки, и внутри любого Block/div)
 const selectedElement = computed(() => {
   if (!selectedId.value || !currentTab.value) return null
   for (const el of currentTab.value.elements) {
@@ -626,7 +614,6 @@ const selectedElement = computed(() => {
   return null
 })
 
-// Определяем, в какой контейнер (div) сейчас будут добавляться новые элементы
 const selectedBlockContainer = computed(() => {
   if (!selectedId.value || !currentTab.value) return null
   for (const el of currentTab.value.elements) {
@@ -638,7 +625,6 @@ const selectedBlockContainer = computed(() => {
   return null
 })
 
-// --- УПРАВЛЕНИЕ ВКЛАДКАМИ ---
 const selectTab = (idx) => {
   activeTabIndex.value = idx
   selectedId.value = null
@@ -650,7 +636,7 @@ const createTab = () => {
     title: 'Новая страница',
     groupName: '',
     selectedForGroup: false,
-    elements: []
+    elements: new Array()
   })
   selectTab(structure.value.tabs.length - 1)
 }
@@ -675,7 +661,6 @@ const groupSelectedTabs = () => {
   }
 }
 
-// --- УПРАВЛЕНИЕ ЭЛЕМЕНТАМИ И ВЛОЖЕННОСТЬЮ ---
 const defaultNames = {
   block: 'Контейнер (div)',
   text: 'Текстовый блок',
@@ -713,10 +698,8 @@ const addElement = (type) => {
       fontWeight: type === 'button' ? '600' : '400'
     },
     customCss: type === 'block' ? 'border: 1px solid #cbd5e1;' : '',
-    children: type === 'block' ? [] : undefined
+    children: type === 'block' ? new Array() : undefined
   }
-
-  // Если сейчас выделен Block (div) и мы добавляем не другой Block — кладем внутрь него
   if (selectedBlockContainer.value && type !== 'block') {
     selectedBlockContainer.value.children.push(newEl)
   } else {
@@ -753,7 +736,6 @@ const removeElementById = (id) => {
   if (selectedId.value === id) selectedId.value = null
 }
 
-// --- ПРЕСЕТЫ СТРАНИЦ И БЛОКОВ ---
 const applyPagePreset = (preset) => {
   if (!currentTab.value) return
   if (preset === 'hackathon_landing') {
@@ -839,7 +821,6 @@ const insertBlockTemplate = (tpl) => {
   }
 }
 
-// --- ВЫЧИСЛЕНИЕ СТИЛЕЙ (ПОЛЗУНКИ + СВОЙ CSS) ---
 const parseCustomCss = (cssString) => {
   if (!cssString) return {}
   const styleObj = {}
@@ -880,7 +861,6 @@ const computeElementStyle = (el) => {
   }
 }
 
-// --- ИИ-ГЕНЕРАЦИЯ СТИЛЯ ЭЛЕМЕНТА ---
 const generateElementStyleWithAI = () => {
   if (!selectedElement.value) return
   const promptText = aiStylePrompt.value.toLowerCase()
@@ -909,6 +889,7 @@ const emitPublish = () => {
   })
 }
 </script>
+
 
 <style scoped>
 .builder-root {
@@ -1264,7 +1245,6 @@ const emitPublish = () => {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
-/* Позиционирование меню вкладок микросайта */
 .microsite-canvas.nav-left {
   flex-direction: row;
 }
@@ -1521,5 +1501,3 @@ const emitPublish = () => {
   }
 }
 </style>
-
-

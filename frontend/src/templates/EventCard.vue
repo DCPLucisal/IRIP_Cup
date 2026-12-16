@@ -1,6 +1,5 @@
-<!-- Живой рендер страницы мероприятия (собранной в конструкторе) для студента -->
 <template>
-  <div class="mirea-event-page" v-if="event">
+  <div class="mirea-event-page" v-if="event" :style="pageWrapperStyle">
     <!-- Хлебные крошки и заголовок мероприятия -->
     <div class="mirea-page-header">
       <nav class="mirea-breadcrumbs">
@@ -10,23 +9,25 @@
         <span>/</span>
         <span class="current">{{ event.title }}</span>
       </nav>
-
       <div class="mirea-title-row">
         <h1 class="mirea-h1">{{ event.title }}</h1>
         <div class="event-badges">
-          <span class="stage-pill">Этап: {{ event.current_stage }}</span>
+          <span class="stage-pill" :style="{ color: accentColor, borderColor: accentColor }">
+            Этап: {{ event.current_stage }}
+          </span>
           <span class="deadline-pill" v-if="event.deadline">Дедлайн: {{ event.deadline }}</span>
         </div>
       </div>
 
-      <!-- Полоса вкладок (из structure_json или базовая) -->
-      <div class="mirea-course-tabs">
-        <div class="mirea-tabs-list">
+      <!-- Полоса вкладок сверху -->
+      <div v-if="navPos !== 'left' && navPos !== 'hidden'" class="mirea-course-tabs">
+        <div class="mirea-tabs-list" :style="navPos === 'center' ? { justifyContent: 'center' } : {}">
           <button
             v-for="(tab, idx) in activeTabs"
             :key="tab.id || idx"
             type="button"
             :class="['mirea-course-tab', { active: activeTabIndex === idx }]"
+            :style="activeTabIndex === idx ? { color: accentColor, borderBottomColor: accentColor } : {}"
             @click="activeTabIndex = idx"
           >
             {{ tab.title }}
@@ -35,140 +36,243 @@
       </div>
     </div>
 
-    <!-- Карточка текущей вкладки со сворачиваемым аккордеоном Moodle -->
-    <div class="mirea-section-card" v-if="currentTab">
-      <div class="mirea-section-header">
-        <div class="mirea-section-title-group">
-          <button
-            type="button"
-            class="mirea-accordion-circle"
-            @click="collapsed = !collapsed"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#19468D"
-              stroke-width="2.5"
-              :style="{ transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }"
-            >
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
-          <h2 class="mirea-section-heading">{{ currentTab.title }}</h2>
-        </div>
-      </div>
-
-      <div v-show="!collapsed" class="mirea-section-body">
-        <div
-          v-for="el in currentTab.elements"
-          :key="el.id"
-          class="mirea-rendered-block"
-          :style="computeStyle(el)"
+    <!-- Обёртка контента (делится на 2 колонки, если вкладки слева) -->
+    <div :class="['mirea-content-layout', { 'nav-left-layout': navPos === 'left' }]">
+      <!-- Боковое меню вкладок (если выбрано "слева") -->
+      <aside v-if="navPos === 'left'" class="mirea-left-tabs">
+        <button
+          v-for="(tab, idx) in activeTabs"
+          :key="tab.id || idx"
+          type="button"
+          :class="['mirea-left-tab-btn', { active: activeTabIndex === idx }]"
+          :style="activeTabIndex === idx ? { backgroundColor: accentColor, color: '#ffffff' } : {}"
+          @click="activeTabIndex = idx"
         >
-          <!-- 1. Информационный блок -->
-          <div v-if="el.type === 'block'">
-            <div class="block-title">{{ el.name }}</div>
-            <p class="block-text">{{ el.props?.text }}</p>
+          {{ tab.title }}
+        </button>
+      </aside>
+
+      <!-- Карточка текущей вкладки со сворачиваемым аккордеоном Moodle -->
+      <div class="mirea-section-card" v-if="currentTab">
+        <div class="mirea-section-header">
+          <div class="mirea-section-title-group">
+            <button
+              type="button"
+              class="mirea-accordion-circle"
+              @click="collapsed = !collapsed"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                :stroke="accentColor"
+                stroke-width="2.5"
+                :style="{ transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }"
+              >
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <h2 class="mirea-section-heading">{{ currentTab.title }}</h2>
           </div>
+        </div>
 
-          <!-- 2. Текст -->
-          <p v-else-if="el.type === 'text'" class="block-text">
-            {{ el.props?.text }}
-          </p>
+        <div v-show="!collapsed" class="mirea-section-body">
+          <div
+            v-for="el in currentTab.elements"
+            :key="el.id"
+            class="mirea-rendered-block"
+            :style="computeStyle(el)"
+          >
+            <!-- 1. КОНТЕЙНЕР БЛОК (DIV) С ВЛОЖЕННЫМИ ЭЛЕМЕНТАМИ -->
+            <div v-if="el.type === 'block'">
+              <p v-if="el.props?.text" class="block-text mb-8">{{ el.props.text }}</p>
 
-          <!-- 3. Интерактивное поле формы -->
-          <div v-else-if="el.type === 'input'" class="field-box">
-            <label class="field-label">{{ el.props?.label }}</label>
+              <div
+                v-if="el.children && el.children.length"
+                :style="{
+                  display: 'flex',
+                  flexDirection: el.props?.direction || 'column',
+                  gap: (el.props?.gap || 12) + 'px'
+                }"
+              >
+                <div
+                  v-for="child in el.children"
+                  :key="child.id"
+                  class="mirea-rendered-child"
+                  :style="computeStyle(child)"
+                >
+                  <p v-if="child.type === 'text'" class="block-text">{{ child.props?.text }}</p>
 
-            <!-- Автоподстановка ФИО или Группы из СДО -->
-            <input
-              v-if="el.props?.systemField === 'full_name' || el.props?.systemField === 'group_or_dept'"
-              type="text"
-              class="mirea-input readonly-auto"
-              :value="el.props.systemField === 'full_name' ? currentUser?.full_name : currentUser?.group_or_dept"
-              readonly
-            />
+                  <div v-else-if="child.type === 'input'" class="field-box">
+                    <label class="field-label">{{ child.props?.label }}</label>
+                    <input
+                      v-if="child.props?.systemField === 'full_name' || child.props?.systemField === 'group_or_dept'"
+                      type="text"
+                      class="mirea-input readonly-auto"
+                      :value="child.props.systemField === 'full_name' ? currentUser?.full_name : currentUser?.group_or_dept"
+                      readonly
+                    />
+                    <div v-else-if="child.props?.systemField === 'team_members'" class="team-selector">
+                      <input v-model="formState.team_name" type="text" class="mirea-input mb-8" placeholder="Название команды..." />
+                      <div class="sdo-students-pick" v-if="availableStudents.length">
+                        <span class="sub-hint">Пригласить студентов из базы СДО:</span>
+                        <div class="chips-row">
+                          <label v-for="st in availableStudents" :key="st.id" class="student-check-chip">
+                            <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" />
+                            {{ st.full_name.split(' ')[0] }} {{ st.full_name.split(' ')[1]?.[0] }}. ({{ st.group_or_dept }})
+                          </label>
+                        </div>
+                      </div>
+                      <input v-model="formState.external_team_info" type="text" class="mirea-input mt-8" placeholder="Участники не из МИРЭА (ФИО, вуз — если есть)..." />
+                    </div>
+                    <input
+                      v-else-if="child.props?.bindingType === 'system_db'"
+                      v-model="formState[child.props.systemField]"
+                      :type="child.props.inputType || 'text'"
+                      class="mirea-input"
+                      :placeholder="child.props?.placeholder"
+                    />
+                    <textarea
+                      v-else-if="child.props?.inputType === 'textarea'"
+                      v-model="customJsonState[child.props.jsonKey]"
+                      rows="4"
+                      class="mirea-input"
+                      :placeholder="child.props?.placeholder"
+                    ></textarea>
+                    <input
+                      v-else
+                      v-model="customJsonState[child.props.jsonKey]"
+                      :type="child.props?.inputType || 'text'"
+                      class="mirea-input"
+                      :placeholder="child.props?.placeholder"
+                    />
+                  </div>
 
-            <!-- Выбор команды (поиск студентов СДО + внешние участники) -->
-            <div v-else-if="el.props?.systemField === 'team_members'" class="team-selector">
-              <input
-                v-model="formState.team_name"
-                type="text"
-                class="mirea-input mb-8"
-                placeholder="Название команды..."
-              />
-              <div class="sdo-students-pick" v-if="availableStudents.length">
-                <span class="sub-hint">Пригласить студентов из базы СДО:</span>
-                <div class="chips-row">
-                  <label v-for="st in availableStudents" :key="st.id" class="student-check-chip">
-                    <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" />
-                    {{ st.full_name.split(' ')[0] }} {{ st.full_name.split(' ')[1]?.[0] }}. ({{ st.group_or_dept }})
-                  </label>
+                  <div v-else-if="child.type === 'button'">
+                    <button
+                      type="button"
+                      class="mirea-submit-btn"
+                      :style="{ backgroundColor: child.style?.backgroundColor || accentColor, color: child.style?.color || '#ffffff', borderRadius: (child.style?.borderRadius ?? 6) + 'px' }"
+                      @click="handleSubmit"
+                    >
+                      {{ child.props?.text || 'Отправить' }}
+                    </button>
+                  </div>
+
+                  <div v-else-if="child.type === 'document'" class="resource-row">
+                    <span class="pdf-badge">PDF</span>
+                    <a :href="child.props?.url || '#'" target="_blank" class="mirea-link">{{ child.props?.text || 'Документ.pdf' }}</a>
+                  </div>
+
+                  <div v-else-if="child.type === 'img'">
+                    <img v-if="child.props?.url" :src="child.props.url" alt="" style="max-width: 100%; border-radius: 6px;" />
+                  </div>
+
+                  <div v-else-if="child.type === 'link'" class="resource-row">
+                    <span class="url-badge">URL</span>
+                    <a :href="child.props?.url || '#'" target="_blank" class="mirea-link">{{ child.props?.text || child.props?.url }}</a>
+                  </div>
                 </div>
               </div>
+            </div>
+
+            <!-- 2. Текст -->
+            <p v-else-if="el.type === 'text'" class="block-text">
+              {{ el.props?.text }}
+            </p>
+
+            <!-- 3. Интерактивное поле формы -->
+            <div v-else-if="el.type === 'input'" class="field-box">
+              <label class="field-label">{{ el.props?.label }}</label>
               <input
-                v-model="formState.external_team_info"
+                v-if="el.props?.systemField === 'full_name' || el.props?.systemField === 'group_or_dept'"
                 type="text"
-                class="mirea-input mt-8"
-                placeholder="Участники не из МИРЭА (ФИО, вуз — если есть)..."
+                class="mirea-input readonly-auto"
+                :value="el.props.systemField === 'full_name' ? currentUser?.full_name : currentUser?.group_or_dept"
+                readonly
+              />
+              <div v-else-if="el.props?.systemField === 'team_members'" class="team-selector">
+                <input v-model="formState.team_name" type="text" class="mirea-input mb-8" placeholder="Название команды..." />
+                <div class="sdo-students-pick" v-if="availableStudents.length">
+                  <span class="sub-hint">Пригласить студентов из базы СДО:</span>
+                  <div class="chips-row">
+                    <label v-for="st in availableStudents" :key="st.id" class="student-check-chip">
+                      <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" />
+                      {{ st.full_name.split(' ')[0] }} {{ st.full_name.split(' ')[1]?.[0] }}. ({{ st.group_or_dept }})
+                    </label>
+                  </div>
+                </div>
+                <input
+                  v-model="formState.external_team_info"
+                  type="text"
+                  class="mirea-input mt-8"
+                  placeholder="Участники не из МИРЭА (ФИО, вуз — если есть)..."
+                />
+              </div>
+
+              <!-- Системные телефон / почта / название -->
+              <input
+                v-else-if="el.props?.bindingType === 'system_db'"
+                v-model="formState[el.props.systemField]"
+                :type="el.props.inputType || 'text'"
+                class="mirea-input"
+                :placeholder="el.props?.placeholder"
+              />
+
+              <!-- Кастомные поля (улетают в submissions_json) -->
+              <textarea
+                v-else-if="el.props?.inputType === 'textarea'"
+                v-model="customJsonState[el.props.jsonKey]"
+                rows="4"
+                class="mirea-input"
+                :placeholder="el.props?.placeholder"
+              ></textarea>
+              <input
+                v-else
+                v-model="customJsonState[el.props.jsonKey]"
+                :type="el.props?.inputType || 'text'"
+                class="mirea-input"
+                :placeholder="el.props?.placeholder"
               />
             </div>
 
-            <!-- Системные телефон / почта / название -->
-            <input
-              v-else-if="el.props?.bindingType === 'system_db'"
-              v-model="formState[el.props.systemField]"
-              :type="el.props.inputType || 'text'"
-              class="mirea-input"
-              :placeholder="el.props?.placeholder"
-            />
+            <!-- 4. Кнопка отправки -->
+            <div v-else-if="el.type === 'button'">
+              <button
+                type="button"
+                class="mirea-submit-btn"
+                :style="{
+                  backgroundColor: el.style?.backgroundColor || accentColor,
+                  color: el.style?.color || '#ffffff',
+                  borderRadius: (el.style?.borderRadius ?? 6) + 'px'
+                }"
+                @click="handleSubmit"
+              >
+                {{ el.props?.text || 'Отправить' }}
+              </button>
+            </div>
 
-            <!-- Кастомные поля (улетают в submissions_json) -->
-            <textarea
-              v-else-if="el.props?.inputType === 'textarea'"
-              v-model="customJsonState[el.props.jsonKey]"
-              rows="4"
-              class="mirea-input"
-              :placeholder="el.props?.placeholder"
-            ></textarea>
+            <!-- 5. Документ PDF -->
+            <div v-else-if="el.type === 'document'" class="resource-row">
+              <span class="pdf-badge">PDF</span>
+              <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
+                {{ el.props?.text || 'Положение_о_мероприятии.pdf' }}
+              </a>
+            </div>
 
-            <input
-              v-else
-              v-model="customJsonState[el.props.jsonKey]"
-              :type="el.props?.inputType || 'text'"
-              class="mirea-input"
-              :placeholder="el.props?.placeholder"
-            />
-          </div>
+            <!-- 6. Картинка -->
+            <div v-else-if="el.type === 'img'">
+              <img v-if="el.props?.url" :src="el.props.url" alt="" style="max-width: 100%; border-radius: 6px;" />
+            </div>
 
-          <!-- 4. Кнопка отправки -->
-          <div v-else-if="el.type === 'button'">
-            <button
-              type="button"
-              class="mirea-submit-btn"
-              :style="{ backgroundColor: el.style?.backgroundColor || '#19468D', color: el.style?.color || '#ffffff' }"
-              @click="handleSubmit"
-            >
-              {{ el.props?.text || 'Отправить' }}
-            </button>
-          </div>
-
-          <!-- 5. Документ PDF -->
-          <div v-else-if="el.type === 'document'" class="resource-row">
-            <span class="pdf-badge">PDF</span>
-            <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
-              {{ el.props?.text || 'Положение_о_мероприятии.pdf' }}
-            </a>
-          </div>
-
-          <!-- 6. Внешняя ссылка -->
-          <div v-else-if="el.type === 'link'" class="resource-row">
-            <span class="url-badge">URL</span>
-            <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
-              {{ el.props?.text || el.props?.url }}
-            </a>
+            <!-- 7. Внешняя ссылка -->
+            <div v-else-if="el.type === 'link'" class="resource-row">
+              <span class="url-badge">URL</span>
+              <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
+                {{ el.props?.text || el.props?.url }}
+              </a>
+            </div>
           </div>
         </div>
       </div>
@@ -176,13 +280,23 @@
   </div>
 </template>
 
+
+
 <script setup>
 import { ref, computed } from 'vue'
 
 const props = defineProps({
   event: { type: Object, required: true },
-  currentUser: { type: Object, default: () => ({ id: 1, full_name: 'Иванов Алексей Сергеевич', group_or_dept: 'ИКБО-01-23', email: 'ivanov@edu.mirea.ru' }) },
-  allUsers: { type: Array, default: () => [] }
+  currentUser: {
+    type: Object,
+    default: () => ({
+      id: 1,
+      full_name: 'Иванов Алексей Сергеевич',
+      group_or_dept: 'ИКБО-01-23',
+      email: 'ivanov@edu.mirea.ru'
+    })
+  },
+  allUsers: { type: Array, default: () => new Array() }
 })
 
 const emit = defineEmits(['submit-registration', 'back'])
@@ -190,30 +304,93 @@ const emit = defineEmits(['submit-registration', 'back'])
 const activeTabIndex = ref(0)
 const collapsed = ref(false)
 
-// Состояние полей заявки (системные поля + JSON)
 const formState = ref({
   team_name: '',
   phone: '',
   email: props.currentUser?.email || '',
-  invited_user_ids: [],
+  invited_user_ids: new Array(),
   external_team_info: ''
 })
-
 const customJsonState = ref({})
 
-// Если в событии есть structure_json из конструктора — берем его, иначе строим базовую вкладку из description
+// Безопасно распаковываем structure_json (на случай если SQLite отдал строку или объект)
+const parsedStructure = computed(() => {
+  let raw = props.event?.structure_json
+  if (!raw) return null
+  let attempts = 0
+  while (typeof raw === 'string' && attempts < 3) {
+    try {
+      raw = JSON.parse(raw)
+    } catch (e) {
+      return null
+    }
+    attempts++
+  }
+  return typeof raw === 'object' ? raw : null
+})
+
+const parseCustomCss = (cssString) => {
+  if (!cssString) return {}
+  const styleObj = {}
+  cssString.split(';').forEach((rule) => {
+    const [prop, val] = rule.split(':')
+    if (prop && val) {
+      styleObj[prop.trim()] = val.trim()
+    }
+  })
+  return styleObj
+}
+
+const pageStyle = computed(() => parsedStructure.value?.pageStyle || {})
+const accentColor = computed(() => pageStyle.value.accentColor || '#19468D')
+const navPos = computed(() => pageStyle.value.navPosition || 'top')
+
+const pageWrapperStyle = computed(() => ({
+  backgroundColor: pageStyle.value.backgroundColor || 'transparent',
+  backgroundImage: pageStyle.value.backgroundImage ? `url(${pageStyle.value.backgroundImage})` : 'none',
+  backgroundSize: 'cover',
+  backgroundPosition: 'center',
+  padding: pageStyle.value.backgroundColor ? '20px' : '0',
+  borderRadius: '12px',
+  ...parseCustomCss(pageStyle.value.customCss)
+}))
+
 const activeTabs = computed(() => {
-  if (props.event?.structure_json?.tabs?.length) {
-    return props.event.structure_json.tabs
+  if (parsedStructure.value?.tabs?.length) {
+    return parsedStructure.value.tabs
   }
   return [
     {
       id: 'default_tab',
       title: 'Общее',
       elements: [
-        { id: 'def_1', type: 'block', name: 'Описание мероприятия', props: { text: props.event?.description }, style: { backgroundColor: '#f8fafc', padding: 16, borderRadius: 8 } },
-        { id: 'def_2', type: 'input', name: 'Телефон', props: { label: 'Контактный телефон', inputType: 'tel', bindingType: 'system_db', systemField: 'phone', placeholder: '+7 (___) ___-__-__' }, style: { backgroundColor: '#ffffff', padding: 12, borderRadius: 6 } },
-        { id: 'def_3', type: 'button', name: 'Запись', props: { text: 'Зарегистрироваться на мероприятие' }, style: { backgroundColor: '#19468D', color: '#ffffff' } }
+        {
+          id: 'def_1',
+          type: 'block',
+          name: 'Описание мероприятия',
+          props: { text: props.event?.description },
+          style: { backgroundColor: '#f8fafc', padding: 16, borderRadius: 8 }
+        },
+        {
+          id: 'def_2',
+          type: 'input',
+          name: 'Телефон',
+          props: {
+            label: 'Контактный телефон',
+            inputType: 'tel',
+            bindingType: 'system_db',
+            systemField: 'phone',
+            placeholder: '+7 (___) ___-__-__'
+          },
+          style: { backgroundColor: '#ffffff', padding: 12, borderRadius: 6 }
+        },
+        {
+          id: 'def_3',
+          type: 'button',
+          name: 'Запись',
+          props: { text: 'Зарегистрироваться на мероприятие' },
+          style: { backgroundColor: '#19468D', color: '#ffffff' }
+        }
       ]
     }
   ]
@@ -221,20 +398,25 @@ const activeTabs = computed(() => {
 
 const currentTab = computed(() => activeTabs.value[activeTabIndex.value])
 
-// Список других студентов СДО для приглашения в команду
 const availableStudents = computed(() => {
-  return props.allUsers.filter(u => u.role === 'student' && u.id !== props.currentUser?.id)
+  return props.allUsers.filter((u) => u.role === 'student' && u.id !== props.currentUser?.id)
 })
 
 const computeStyle = (el) => {
-  if (el.type === 'button') return { padding: '4px 0' }
+  const base =
+    el.type === 'button'
+      ? { padding: '4px 0', backgroundColor: 'transparent' }
+      : {
+          backgroundColor: el.style?.backgroundColor || '#ffffff',
+          color: el.style?.color || '#1E293B',
+          borderRadius: (el.style?.borderRadius ?? 8) + 'px',
+          padding: (el.style?.padding ?? 14) + 'px',
+          fontSize: (el.style?.fontSize ?? 14) + 'px',
+          fontWeight: el.style?.fontWeight || '400'
+        }
   return {
-    backgroundColor: el.style?.backgroundColor || '#ffffff',
-    color: el.style?.color || '#1E293B',
-    borderRadius: (el.style?.borderRadius ?? 8) + 'px',
-    padding: (el.style?.padding ?? 14) + 'px',
-    fontSize: (el.style?.fontSize ?? 14) + 'px',
-    fontWeight: el.style?.fontWeight || '400'
+    ...base,
+    ...parseCustomCss(el.customCss)
   }
 }
 
@@ -251,6 +433,7 @@ const handleSubmit = () => {
   })
 }
 </script>
+
 
 <style scoped>
 .mirea-event-page {
@@ -506,4 +689,38 @@ const handleSubmit = () => {
 
 .mb-8 { margin-bottom: 8px; }
 .mt-8 { margin-top: 8px; }
+
+.mirea-content-layout.nav-left-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.mirea-left-tabs {
+  background: #ffffff;
+  border: 1px solid #DEE2E6;
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mirea-left-tab-btn {
+  text-align: left;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+}
+
+.mirea-left-tab-btn:hover {
+  background: #F1F5F9;
+}
+
 </style>
