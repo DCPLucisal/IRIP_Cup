@@ -1,5 +1,4 @@
 <!-- Шаблон для организаторов -->
-
 <script setup>
 import api from '../api/client'
 import EventConstructor from '../templates/EventConstructor.vue'
@@ -28,16 +27,13 @@ const props = defineProps({
 
 const emit = defineEmits(['back'])
 
-
 // Режимы: 'list' (список мероприятий) | 'create' (конструктор) | 'detail' (управление выбранным)
 const mode = ref('list')
 const detailTab = ref('participants') // 'participants' | 'certificates' | 'preview'
-
 const events = ref([])
 const loading = ref(false)
 const selectedEvent = ref(null)
 const participants = ref([])
-
 
 // Дополнительные метаданные при публикации из конструктора
 const eventMeta = ref({
@@ -48,9 +44,7 @@ const eventMeta = ref({
   is_banner: true
 })
 
-
-
-const selectedGroups = ref([]) 
+const selectedGroups = ref([])
 const groupSearch = ref('')
 const showGroupDropdown = ref(false)
 
@@ -76,7 +70,6 @@ function toggleGroup(group) {
   else selectedGroups.value.push(group)
 }
 
-
 async function loadEvents() {
   loading.value = true
   try {
@@ -90,9 +83,14 @@ async function loadEvents() {
   }
 }
 
-
 const isEditing = ref(false)
 
+function openCreateConstructor() {
+  isEditing.value = false
+  selectedGroups.value = []
+  eventMeta.value.is_banner = true
+  mode.value = 'create'
+}
 
 function openEditConstructor() {
   if (!selectedEvent.value) return
@@ -100,16 +98,17 @@ function openEditConstructor() {
   eventMeta.value.category = selectedEvent.value.category || 'hackathon'
   eventMeta.value.deadline = selectedEvent.value.deadline || ''
   eventMeta.value.is_banner = Boolean(selectedEvent.value.is_banner)
+  selectedGroups.value = Array.isArray(selectedEvent.value.target_groups)
     ? selectedEvent.value.target_groups.filter((g) => g !== 'ALL')
     : []
   mode.value = 'create'
 }
 
-
 async function openEventDetail(ev) {
   selectedEvent.value = ev
   detailTab.value = 'participants'
   mode.value = 'detail'
+  isEditing.value = false
   try {
     const [evRes, partRes] = await Promise.all([
       api.getEventById(ev.id),
@@ -135,62 +134,45 @@ watch(
 
 async function handlePublishEvent({ title, structure_json, status }) {
   try {
-    const payload = {
+    const basePayload = {
       title: title || 'Новое мероприятие СДО',
+<<<<<<< HEAD
       description: 'Мероприятие создано в визуальном конструкторе СДО Университета.',
+=======
+>>>>>>> 02380a9 (изменен элемент)
       category: eventMeta.value.category,
       deadline: eventMeta.value.deadline || null,
-      stages_list: eventMeta.value.stages_list,
-      current_stage: eventMeta.value.stages_list.split(',')[0]?.trim() || 'Регистрация',
       target_groups: selectedGroups.value.length ? [...selectedGroups.value] : ['ALL'],
-      organizer_id: props.currentUser.id,
       structure_json,
       status: status || 'published',
-      is_banner: Boolean(eventMeta.value.is_banner),
+      is_banner: Boolean(eventMeta.value.is_banner)
     }
+
     if (isEditing.value && selectedEvent.value) {
-      const res = await api.updateEvent(selectedEvent.value.id, payload)
-      const updated = { ...selectedEvent.value, ...payload, ...(res.data || {}) }
+      const res = await api.updateEvent(selectedEvent.value.id, basePayload)
+      const updated = { ...selectedEvent.value, ...basePayload, ...(res.data || {}) }
       selectedEvent.value = updated
       const idx = events.value.findIndex((e) => e.id === updated.id)
       if (idx !== -1) events.value[idx] = updated
       isEditing.value = false
+      await loadEvents()
       mode.value = 'detail'
     } else {
-      const res = await api.createEvent(payload)
+      const res = await api.createEvent({
+        ...basePayload,
+        description: 'Мероприятие создано в визуальном конструкторе СДО РТУ МИРЭА.',
+        stages_list: eventMeta.value.stages_list,
+        current_stage: eventMeta.value.stages_list.split(',')[0]?.trim() || 'Регистрация',
+        organizer_id: props.currentUser.id
+      })
       if (res.data) {
         events.value = [res.data, ...events.value]
       }
+      await loadEvents()
       mode.value = 'list'
     }
   } catch (err) {
     alert('Не удалось сохранить мероприятие: ' + JSON.stringify(err.response?.data?.detail || err.message))
-  }
-}
-
-
-async function handleAiImport() {
-  if (!parseUrl.value.trim()) return
-  isParsing.value = true
-  try {
-    const res = await api.parseExternalUrl(parseUrl.value.trim())
-    const parsed = res.data
-    await api.createEvent({
-      title: parsed.title || 'Импортированное мероприятие',
-      description: parsed.description || 'Загружено ИИ-агентом по внешней ссылке.',
-      category: parsed.category || 'hackathon',
-      deadline: parsed.deadline || null,
-      stages_list: 'Регистрация,Участие,Подведение итогов',
-      current_stage: 'Регистрация',
-      organizer_id: props.currentUser.id,
-      external_url: parseUrl.value.trim()
-    })
-    parseUrl.value = ''
-    await loadEvents()
-  } catch (err) {
-    alert('Ошибка ИИ-парсинга: ' + JSON.stringify(err.response?.data?.detail || err.message))
-  } finally {
-    isParsing.value = false
   }
 }
 
@@ -206,7 +188,6 @@ async function handleUpdateParticipantStage(reg) {
   }
 }
 
-
 async function handleIssueCertificates(payload) {
   if (!selectedEvent.value) return
   try {
@@ -217,9 +198,6 @@ async function handleIssueCertificates(payload) {
     alert('Ошибка выдачи сертификатов: ' + JSON.stringify(err.response?.data?.detail || err.message))
   }
 }
-
-
-
 
 function formatJsonFields(jsonObj) {
   if (!jsonObj || typeof jsonObj !== 'object') return []
@@ -238,7 +216,7 @@ onMounted(loadEvents)
           <h1 class="org-h1">Кабинет организатора мероприятий</h1>
           <p class="org-sub">Создавайте страницы хакатонов и олимпиад, управляйте заявками команд и формируйте PDF-дипломы</p>
         </div>
-        <button type="button" class="btn-mirea-primary btn-lg" @click="mode = 'create'">
+        <button type="button" class="btn-mirea-primary btn-lg" @click="openCreateConstructor">
           + Создать мероприятие
         </button>
       </div>
@@ -249,12 +227,10 @@ onMounted(loadEvents)
           <h2>Созданные мероприятия ({{ events.length }})</h2>
           <button type="button" class="btn-link" @click="loadEvents">Обновить список</button>
         </div>
-
         <div v-if="loading" class="state-box">Загрузка мероприятий...</div>
         <div v-else-if="!events.length" class="state-box">
           Мероприятий пока нет. Нажмите «+ Создать мероприятие», чтобы собрать первое в конструкторе.
         </div>
-
         <div v-else class="events-grid">
           <div
             v-for="ev in events"
@@ -282,10 +258,9 @@ onMounted(loadEvents)
     <!-- РЕЖИМ 2: КОНСТРУКТОР МЕРОПРИЯТИЯ -->
     <template v-else-if="mode === 'create'">
       <div class="sub-topbar">
-        <button type="button" class="btn-mirea-outline" @click="mode = 'list'">
+        <button type="button" class="btn-mirea-outline" @click="isEditing = false; mode = 'list'">
           ← Назад к списку мероприятий
         </button>
-
         <div class="meta-inline">
           <select v-model="eventMeta.category" class="sdo-input-sm">
             <option value="hackathon">Хакатон</option>
@@ -304,38 +279,36 @@ onMounted(loadEvents)
           />
           <div class="group-picker">
             <button
-                type="button"
-                class="sdo-input-sm group-picker-btn"
-                @click="showGroupDropdown = !showGroupDropdown"
+              type="button"
+              class="sdo-input-sm group-picker-btn"
+              @click="showGroupDropdown = !showGroupDropdown"
             >
-                {{ selectedGroups.length ? `Группы (${selectedGroups.length}): ${selectedGroups.join(', ')}` : 'Группы: Все из БД' }} ▾
+              {{ selectedGroups.length ? `Группы (${selectedGroups.length}): ${selectedGroups.join(', ')}` : 'Группы: Все из БД' }} ▾
             </button>
-
             <div v-if="showGroupDropdown" class="group-dropdown">
-                <input
+              <input
                 v-model="groupSearch"
                 type="text"
                 class="sdo-input-sm w-full"
                 placeholder="Поиск группы из БД..."
-                />
-                <div class="group-actions-row">
-                <button type="button" class="btn-mini" @click="selectedGroups = []">Все группы</button>
+              />
+              <div class="group-actions-row">
+                               <button type="button" class="btn-mini" @click="selectedGroups = []">Все группы</button>
                 <button type="button" class="btn-mini" @click="showGroupDropdown = false">Готово</button>
-                </div>
-                <label v-for="g in filteredGroups" :key="g" class="group-option">
+              </div>
+              <label v-for="g in filteredGroups" :key="g" class="group-option">
                 <input type="checkbox" :checked="selectedGroups.includes(g)" @change="toggleGroup(g)" />
                 <span>{{ g }}</span>
-                </label>
-                <div v-if="!filteredGroups.length" class="muted-sm">Группы не найдены</div>
+              </label>
+              <div v-if="!filteredGroups.length" class="muted-sm">Группы не найдены</div>
             </div>
           </div>
         </div>
       </div>
-
       <EventConstructor
         :initial-event="isEditing ? selectedEvent : null"
         @publish="handlePublishEvent"
-        />
+      />
     </template>
 
     <!-- РЕЖИМ 3: ПРОСМОТР ИНФОРМАЦИИ О МЕРОПРИЯТИИ И УЧАСТНИКАХ -->
@@ -348,13 +321,12 @@ onMounted(loadEvents)
         >
           {{ readOnly ? 'Назад в СДО' : 'Ко всем мероприятиям' }}
         </button>
-
-        <button type="button" class="btn-mirea-primary" @click="openEditConstructor">
+        <button v-if="!readOnly" type="button" class="btn-mirea-primary" @click="openEditConstructor">
           Редактировать страницу / форму
         </button>
-
         <div class="detail-title-wrap">
           <h2>{{ selectedEvent.title }}</h2>
+          <span v-if="selectedEvent.status === 'draft'" class="draft-badge">Черновик</span>
           <span class="stage-badge">Этап: {{ selectedEvent.current_stage }}</span>
         </div>
         <a
@@ -376,6 +348,7 @@ onMounted(loadEvents)
           Участники и команды ({{ participants.length }})
         </button>
         <button
+          v-if="!readOnly"
           type="button"
           :class="['tab-btn', { active: detailTab === 'certificates' }]"
           @click="detailTab = 'certificates'"
@@ -396,9 +369,8 @@ onMounted(loadEvents)
         <div v-if="!participants.length" class="state-box">
           На это мероприятие пока никто не зарегистрировался.
         </div>
-
         <div v-else class="reg-cards">
-                    <div v-for="reg in participants" :key="reg.id" class="reg-detail-card">
+          <div v-for="reg in participants" :key="reg.id" class="reg-detail-card">
             <div class="reg-main-row">
               <div class="reg-user-info">
                 <div class="reg-user-line">
@@ -406,26 +378,25 @@ onMounted(loadEvents)
                   <span class="group-pill">{{ reg.user?.group_or_dept || 'Без группы' }}</span>
                   <span v-if="reg.team_name" class="team-pill">Команда: «{{ reg.team_name }}»</span>
                 </div>
-
                 <div class="reg-contacts">
                   <span v-if="reg.phone">Тел: {{ reg.phone }}</span>
                   <span v-if="reg.email">Email: {{ reg.email }}</span>
                   <span v-if="reg.external_team_info">Внешние участники: {{ reg.external_team_info }}</span>
                 </div>
-
                 <div v-if="reg.members && reg.members.length" class="team-members-row">
                   <span>Состав команды:</span>
                   <span v-for="m in reg.members" :key="m.id" class="member-tag">
-                    {{ m.user?.full_name }} ({{ m.invite_status === 'accepted' ? 'в команде' : 'ожидает' }})
+                    {{ m.user?.full_name }} ({{ { accepted: 'в команде', declined: 'отказ' }[m.invite_status] || 'ожидает' }})
                   </span>
                 </div>
               </div>
 
               <div class="reg-actions-box">
-                <select v-model="reg.status" class="sdo-input-sm" @change="handleUpdateParticipantStage(reg)">
+                <select v-model="reg.status" class="sdo-input-sm" :disabled="readOnly" @change="handleUpdateParticipantStage(reg)">
                   <option value="registered">Заявка подана</option>
                   <option value="participant">Участник</option>
                   <option value="finalist">Финалист</option>
+                  <option value="prize_winner">Призёр</option>
                   <option value="winner">Победитель</option>
                 </select>
                 <input
@@ -434,6 +405,7 @@ onMounted(loadEvents)
                   min="0"
                   max="100"
                   class="sdo-input-sm w-70"
+                  :disabled="readOnly"
                   title="Прогресс %"
                   @change="handleUpdateParticipantStage(reg)"
                 />
@@ -442,6 +414,7 @@ onMounted(loadEvents)
                   type="text"
                   class="sdo-input-sm"
                   placeholder="Результат / баллы"
+                  :disabled="readOnly"
                   @blur="handleUpdateParticipantStage(reg)"
                 />
               </div>
@@ -487,7 +460,6 @@ onMounted(loadEvents)
   flex-direction: column;
   gap: 18px;
 }
-
 .org-hero-bar {
   background: #ffffff;
   border: 1px solid #dee2e6;
@@ -499,20 +471,17 @@ onMounted(loadEvents)
   gap: 16px;
   flex-wrap: wrap;
 }
-
 .org-h1 {
   margin: 0 0 4px 0;
   font-size: 22px;
   font-weight: 700;
   color: #111827;
 }
-
 .org-sub {
   margin: 0;
   font-size: 13.5px;
   color: #64748b;
 }
-
 .btn-mirea-primary {
   background: #1f559e;
   color: #ffffff;
@@ -523,11 +492,9 @@ onMounted(loadEvents)
   font-weight: 600;
   cursor: pointer;
 }
-
 .btn-mirea-primary:hover {
   background: #17427c;
 }
-
 .btn-mirea-outline {
   background: #ffffff;
   color: #1f559e;
@@ -541,42 +508,10 @@ onMounted(loadEvents)
   display: inline-flex;
   align-items: center;
 }
-
 .btn-mirea-outline:hover {
   background: #eef3fa;
   border-color: #1f559e;
 }
-
-.ai-import-card {
-  background: #ffffff;
-  border: 1px solid #dee2e6;
-  border-left: 4px solid #1f559e;
-  border-radius: 8px;
-  padding: 14px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ai-import-label {
-  font-size: 13.5px;
-  color: #334155;
-}
-
-.ai-import-row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.sdo-input {
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 13.5px;
-}
-
 .sdo-input-sm {
   height: 32px;
   padding: 0 8px;
@@ -585,34 +520,24 @@ onMounted(loadEvents)
   font-size: 13px;
   background: #ffffff;
 }
-
 .w-70 {
   width: 70px;
 }
-
-.flex-1 {
-  flex: 1;
-  min-width: 240px;
-}
-
 .events-section {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-
 .section-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
-
 .section-head h2 {
   margin: 0;
   font-size: 18px;
   font-weight: 700;
 }
-
 .btn-link {
   background: transparent;
   border: none;
@@ -621,13 +546,11 @@ onMounted(loadEvents)
   cursor: pointer;
   text-decoration: underline;
 }
-
 .events-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 14px;
 }
-
 .org-event-card {
   background: #ffffff;
   border: 1px solid #dee2e6;
@@ -639,26 +562,22 @@ onMounted(loadEvents)
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-
 .org-event-card:hover {
   border-color: #1f559e;
   box-shadow: 0 4px 12px rgba(31, 85, 158, 0.08);
 }
-
 .card-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
-
 .cat-badge {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   color: #64748b;
 }
-
 .stage-badge {
   background: #eef3fa;
   color: #1f559e;
@@ -667,14 +586,12 @@ onMounted(loadEvents)
   padding: 3px 9px;
   border-radius: 4px;
 }
-
 .ev-title {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
   color: #1f559e;
 }
-
 .ev-desc {
   margin: 0;
   font-size: 13.5px;
@@ -684,7 +601,6 @@ onMounted(loadEvents)
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-
 .card-bottom {
   margin-top: auto;
   padding-top: 10px;
@@ -694,12 +610,10 @@ onMounted(loadEvents)
   font-size: 12.5px;
   color: #64748b;
 }
-
 .open-link {
   color: #1f559e;
   font-weight: 600;
 }
-
 .sub-topbar,
 .detail-header {
   background: #ffffff;
@@ -712,7 +626,6 @@ onMounted(loadEvents)
   gap: 12px;
   flex-wrap: wrap;
 }
-
 .meta-inline,
 .detail-title-wrap {
   display: flex;
@@ -720,18 +633,15 @@ onMounted(loadEvents)
   gap: 10px;
   flex-wrap: wrap;
 }
-
 .detail-title-wrap h2 {
   margin: 0;
   font-size: 18px;
 }
-
 .detail-tabs {
   display: flex;
   gap: 4px;
   border-bottom: 1px solid #dee2e6;
 }
-
 .tab-btn {
   background: transparent;
   border: none;
@@ -742,19 +652,16 @@ onMounted(loadEvents)
   color: #475569;
   cursor: pointer;
 }
-
 .tab-btn.active {
   color: #1f559e;
   font-weight: 600;
   border-bottom-color: #1f559e;
 }
-
 .reg-cards {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-
 .reg-detail-card {
   background: #ffffff;
   border: 1px solid #dee2e6;
@@ -764,7 +671,6 @@ onMounted(loadEvents)
   flex-direction: column;
   gap: 12px;
 }
-
 .reg-main-row {
   display: flex;
   justify-content: space-between;
@@ -772,7 +678,6 @@ onMounted(loadEvents)
   gap: 16px;
   flex-wrap: wrap;
 }
-
 .reg-user-line {
   display: flex;
   align-items: center;
@@ -780,7 +685,6 @@ onMounted(loadEvents)
   flex-wrap: wrap;
   margin-bottom: 6px;
 }
-
 .group-pill {
   background: #f1f5f9;
   color: #334155;
@@ -788,7 +692,6 @@ onMounted(loadEvents)
   padding: 2px 8px;
   border-radius: 4px;
 }
-
 .team-pill {
   background: #eef3fa;
   color: #1f559e;
@@ -797,7 +700,6 @@ onMounted(loadEvents)
   padding: 2px 8px;
   border-radius: 4px;
 }
-
 .reg-contacts {
   display: flex;
   gap: 14px;
@@ -805,7 +707,6 @@ onMounted(loadEvents)
   color: #64748b;
   flex-wrap: wrap;
 }
-
 .team-members-row {
   display: flex;
   align-items: center;
@@ -814,48 +715,41 @@ onMounted(loadEvents)
   margin-top: 8px;
   font-size: 12.5px;
 }
-
 .member-tag {
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   padding: 2px 7px;
   border-radius: 4px;
 }
-
 .reg-actions-box {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
-
 .submissions-box {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
   padding: 10px 14px;
 }
-
 .sub-box-title {
   font-size: 12px;
   font-weight: 700;
   color: #475569;
   margin-bottom: 6px;
 }
-
 .sub-fields-grid {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
 }
-
 .sub-key {
   font-weight: 600;
   color: #1f559e;
   margin-right: 6px;
 }
-
 .state-box {
   background: #ffffff;
   border: 1px solid #dee2e6;
@@ -865,12 +759,10 @@ onMounted(loadEvents)
   color: #64748b;
   font-size: 14px;
 }
-
 .group-picker {
   position: relative;
   display: inline-block;
 }
-
 .group-picker-btn {
   display: inline-flex;
   align-items: center;
@@ -884,12 +776,10 @@ onMounted(loadEvents)
   cursor: pointer;
   color: #1e293b;
 }
-
 .group-picker-btn:hover {
   border-color: #1f559e;
   background-color: #f8fafc;
 }
-
 .group-dropdown {
   position: absolute;
   top: calc(100% + 4px);
@@ -907,12 +797,10 @@ onMounted(loadEvents)
   flex-direction: column;
   gap: 6px;
 }
-
 .w-full {
   width: 100%;
   box-sizing: border-box;
 }
-
 .group-actions-row {
   display: flex;
   justify-content: space-between;
@@ -920,7 +808,6 @@ onMounted(loadEvents)
   padding: 2px 0 4px 0;
   border-bottom: 1px solid #e2e8f0;
 }
-
 .btn-mini {
   background: transparent;
   border: none;
@@ -930,11 +817,9 @@ onMounted(loadEvents)
   cursor: pointer;
   padding: 2px 4px;
 }
-
 .btn-mini:hover {
   text-decoration: underline;
 }
-
 .group-option {
   display: flex;
   align-items: center;
@@ -946,27 +831,23 @@ onMounted(loadEvents)
   cursor: pointer;
   user-select: none;
 }
-
 .group-option:hover {
   background-color: #f1f5f9;
 }
-
 .muted-sm {
   font-size: 12px;
   color: #64748b;
   text-align: center;
   padding: 8px 0;
 }
-
 .draft-badge {
-   background: #fef3c7; 
-   color: #b45309; 
-   border: 1px solid #fcd34d; 
-   font-size: 11.5px; 
-   font-weight: 700; 
-   padding: 2px 8px; 
-   border-radius: 4px; 
-  }
-
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
 </style>
 

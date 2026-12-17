@@ -48,6 +48,7 @@ class EventCreate(BaseModel):
     is_team_event: bool = False
     max_team_size: int = 1
     status: str = "published"
+    
 
 class EventOut(EventCreate):
     id: int
