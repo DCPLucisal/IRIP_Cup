@@ -1,0 +1,80 @@
+/* Общие правила приложения внутри страницы Moodle. Цвета, кнопки и поля берутся из темы Moodle. */
+.iripcup {
+  max-width: 1280px;
+  --irip-border: #dee2e6;
+  --irip-muted: #5b6676;
+}
+
+.iripcup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.iripcup-bar .nav-tabs {
+  flex: 1 1 auto;
+}
+
+/* Вкладки сделаны кнопками: убираем только фон кнопки браузера, остальное рисует тема Moodle */
+:where(.iripcup-bar .nav-link) {
+  background: transparent;
+}
+
+@media (max-width: 767px) {
+  .iripcup-bar .nav-tabs .nav-item {
+    flex: 0 0 auto;
+  }
+}
+
+.iripcup-role {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--irip-muted);
+  white-space: nowrap;
+}
+
+.iripcup-role select {
+  width: auto;
+}
+
+.iripcup-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.iripcup-panel {
+  background: #fff;
+  border: 1px solid var(--irip-border);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.iripcup-panel h2 {
+  font-size: 1.15rem;
+  margin: 0 0 14px;
+}
+
+.iripcup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.iripcup-muted {
+  color: var(--irip-muted);
+}
+
+.iripcup-empty {
+  border: 1px dashed var(--irip-border);
+  border-radius: 8px;
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--irip-muted);
+}

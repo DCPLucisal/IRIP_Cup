@@ -9,9 +9,15 @@
         <h3>Конструктор и выдача сертификатов</h3>
         <span class="subtitle">Настройте макет бланка с автоподстановкой данных из БД и сформируйте PDF для участников</span>
       </div>
-      <button type="button" class="mirea-btn-primary" @click="issueAllCertificates">
-        Сформировать и выдать PDF ({{ participants.length }})
-      </button>
+      <div class="cert-header-actions">
+        <label class="mirea-btn-outline file-label" title="Столбцы: ФИО или Email, Статус, Результат">
+          Выдать по ведомости CSV
+          <input type="file" accept=".csv,text/csv" @change="issueByCsv" hidden />
+        </label>
+        <button type="button" class="mirea-btn-primary" @click="issueAllCertificates(null)">
+          Сформировать и выдать PDF ({{ participants.length }})
+        </button>
+      </div>
     </div>
 
     <div class="cert-grid">
@@ -121,6 +127,7 @@
               <select v-model="p.status" class="mirea-select-sm">
                 <option value="participant">Участник</option>
                 <option value="finalist">Финалист</option>
+                <option value="prize_winner">Призёр</option>
                 <option value="winner">Победитель</option>
               </select>
               <input v-model="p.result_detail" class="mirea-input-sm" placeholder="Место / баллы" />
@@ -149,6 +156,7 @@ const props = defineProps({
 const emit = defineEmits(['issue-certificates'])
 
 const bgImage = ref('')
+const bgFile = ref(null)
 const accentColor = ref('#19468D')
 const aiPrompt = ref('')
 const selectedIdx = ref(1)
@@ -188,6 +196,7 @@ const renderPreviewText = (rawText) => {
 const handleBgUpload = (e) => {
   const file = e.target.files?.[0]
   if (file) {
+    bgFile.value = file
     bgImage.value = URL.createObjectURL(file)
   }
 }
@@ -224,16 +233,31 @@ const generateWithAI = () => {
   aiPrompt.value = ''
 }
 
-const issueAllCertificates = () => {
+const issueAllCertificates = (csvFile) => {
   emit('issue-certificates', {
     template_blocks: certBlocks.value,
-    has_custom_bg: Boolean(bgImage.value),
+    bgFile: bgFile.value,
+    csvFile,
     participants: props.participants
   })
+}
+
+// Сервер сам сопоставляет строки ведомости с заявками по ФИО или почте
+const issueByCsv = (e) => {
+  const file = e.target.files?.[0]
+  if (file) issueAllCertificates(file)
+  e.target.value = ''
 }
 </script>
 
 <style scoped>
+.cert-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
 .mirea-cert-builder {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: #1E293B;

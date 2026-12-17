@@ -5,7 +5,7 @@
       <nav class="mirea-breadcrumbs">
         <a href="#" @click.prevent="$emit('back')">Домашняя страница</a>
         <span>/</span>
-        <a rel="noopener noreferrer" href="#" @click.prevent="$emit('back')">Мероприятия</a>
+        <a href="#" @click.prevent="$emit('back')">Мероприятия</a>
         <span>/</span>
         <span class="current">{{ event.title }}</span>
       </nav>
@@ -114,21 +114,22 @@
                       readonly
                     />
                     <div v-else-if="child.props?.systemField === 'team_members'" class="team-selector">
-                      <input v-model="formState.team_name" type="text" class="mirea-input mb-8" placeholder="Название команды..." />
+                      <input v-model="formState.team_name" type="text" class="mirea-input mb-8" :disabled="!!existingRegistration" placeholder="Название команды..." />
                       <div class="sdo-students-pick" v-if="availableStudents.length">
                         <span class="sub-hint">Пригласить студентов из базы СДО:</span>
                         <div class="chips-row">
                           <label v-for="st in availableStudents" :key="st.id" class="student-check-chip">
-                            <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" />
+                            <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" :disabled="!!existingRegistration" />
                             {{ st.full_name.split(' ')[0] }} {{ st.full_name.split(' ')[1]?.[0] }}. ({{ st.group_or_dept }})
                           </label>
                         </div>
                       </div>
-                      <input v-model="formState.external_team_info" type="text" class="mirea-input mt-8" placeholder="Участники не из МИРЭА (ФИО, вуз — если есть)..." />
+                      <input v-model="formState.external_team_info" type="text" class="mirea-input mt-8" :disabled="!!existingRegistration" placeholder="Участники не из МИРЭА (ФИО, вуз — если есть)..." />
                     </div>
                     <input
                       v-else-if="child.props?.bindingType === 'system_db'"
                       v-model="formState[child.props.systemField]"
+                      :disabled="!!existingRegistration"
                       :type="child.props.inputType || 'text'"
                       class="mirea-input"
                       :placeholder="child.props?.placeholder"
@@ -162,7 +163,7 @@
 
                   <div v-else-if="child.type === 'document'" class="resource-row">
                     <span class="pdf-badge">PDF</span>
-                    <a rel="noopener noreferrer" :href="sanitizeUrl(child.props?.url) || '#'" target="_blank" class="mirea-link">{{ child.props?.text || 'Документ.pdf' }}</a>
+                    <a :href="child.props?.url || '#'" target="_blank" class="mirea-link">{{ child.props?.text || 'Документ.pdf' }}</a>
                   </div>
 
                   <div v-else-if="child.type === 'img'">
@@ -171,7 +172,7 @@
 
                   <div v-else-if="child.type === 'link'" class="resource-row">
                     <span class="url-badge">URL</span>
-                    <a rel="noopener noreferrer" :href="sanitizeUrl(child.props?.url) || '#'" target="_blank" class="mirea-link">{{ child.props?.text || child.props?.url }}</a>
+                    <a :href="child.props?.url || '#'" target="_blank" class="mirea-link">{{ child.props?.text || child.props?.url }}</a>
                   </div>
                 </div>
               </div>
@@ -193,12 +194,12 @@
                 readonly
               />
               <div v-else-if="el.props?.systemField === 'team_members'" class="team-selector">
-                <input v-model="formState.team_name" type="text" class="mirea-input mb-8" placeholder="Название команды..." />
+                <input v-model="formState.team_name" type="text" class="mirea-input mb-8" :disabled="!!existingRegistration" placeholder="Название команды..." />
                 <div class="sdo-students-pick" v-if="availableStudents.length">
                   <span class="sub-hint">Пригласить студентов из базы СДО:</span>
                   <div class="chips-row">
                     <label v-for="st in availableStudents" :key="st.id" class="student-check-chip">
-                      <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" />
+                      <input type="checkbox" :value="st.id" v-model="formState.invited_user_ids" :disabled="!!existingRegistration" />
                       {{ st.full_name.split(' ')[0] }} {{ st.full_name.split(' ')[1]?.[0] }}. ({{ st.group_or_dept }})
                     </label>
                   </div>
@@ -206,6 +207,7 @@
                 <input
                   v-model="formState.external_team_info"
                   type="text"
+                  :disabled="!!existingRegistration"
                   class="mirea-input mt-8"
                   placeholder="Участники не из МИРЭА (ФИО, вуз — если есть)..."
                 />
@@ -215,6 +217,7 @@
               <input
                 v-else-if="el.props?.bindingType === 'system_db'"
                 v-model="formState[el.props.systemField]"
+                :disabled="!!existingRegistration"
                 :type="el.props.inputType || 'text'"
                 class="mirea-input"
                 :placeholder="el.props?.placeholder"
@@ -256,7 +259,7 @@
             <!-- 5. Документ PDF -->
             <div v-else-if="el.type === 'document'" class="resource-row">
               <span class="pdf-badge">PDF</span>
-              <a rel="noopener noreferrer" :href="sanitizeUrl(el.props?.url) || '#'" target="_blank" class="mirea-link">
+              <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
                 {{ el.props?.text || 'Положение_о_мероприятии.pdf' }}
               </a>
             </div>
@@ -269,7 +272,7 @@
             <!-- 7. Внешняя ссылка -->
             <div v-else-if="el.type === 'link'" class="resource-row">
               <span class="url-badge">URL</span>
-              <a rel="noopener noreferrer" :href="sanitizeUrl(el.props?.url) || '#'" target="_blank" class="mirea-link">
+              <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
                 {{ el.props?.text || el.props?.url }}
               </a>
             </div>
@@ -283,17 +286,7 @@
 
 
 <script setup>
-import { ref, computed } from 'vue'
-
-
-const sanitizeUrl = (url) => {
-  if (!url) return ''
-  const clean = String(url).trim()
-  if (clean.startsWith('https://') || clean.startsWith('http://') || clean.startsWith('/')) {
-    return clean
-  }
-  return '#'
-}
+import { ref, computed, watch } from 'vue'
 
 const props = defineProps({
   event: { type: Object, required: true },
@@ -306,10 +299,11 @@ const props = defineProps({
       email: 'ivanov@edu.mirea.ru'
     })
   },
-  allUsers: { type: Array, default: () => new Array() }
+  allUsers: { type: Array, default: () => new Array() },
+  existingRegistration: { type: Object, default: null }
 })
 
-const emit = defineEmits(['submit-registration', 'back'])
+const emit = defineEmits(['submit-registration', 'update-submissions', 'back'])
 
 const activeTabIndex = ref(0)
 const collapsed = ref(false)
@@ -322,6 +316,21 @@ const formState = ref({
   external_team_info: ''
 })
 const customJsonState = ref({})
+
+// Заявка уже подана: показываем сохранённые ответы. Дальше форма обновляет их, а не подаёт заявку заново.
+watch(
+  () => props.existingRegistration,
+  (reg) => {
+    if (!reg) return
+    customJsonState.value = { ...(reg.submissions_json || {}), ...customJsonState.value }
+    formState.value.team_name = reg.team_name || ''
+    formState.value.phone = reg.phone || ''
+    formState.value.email = reg.email || ''
+    formState.value.external_team_info = reg.external_team_info || ''
+    formState.value.invited_user_ids = (reg.members || []).map((m) => m.user_id)
+  },
+  { immediate: true }
+)
 
 // Безопасно распаковываем structure_json (на случай если SQLite отдал строку или объект)
 const parsedStructure = computed(() => {
@@ -339,23 +348,14 @@ const parsedStructure = computed(() => {
   return typeof raw === 'object' ? raw : null
 })
 
-const ALLOWED_CSS_PROPS = new Set([
-  'color', 'background-color', 'background', 'border', 'border-radius',
-  'padding', 'margin', 'font-size', 'font-weight', 'text-align',
-  'box-shadow', 'max-width', 'width', 'min-height', 'flex', 'gap'
-])
-
 const parseCustomCss = (cssString) => {
   if (!cssString) return {}
   const styleObj = {}
-  String(cssString).split(';').forEach((rule) => {
-    const colonIdx = rule.indexOf(':')
-    if (colonIdx === -1) return
-    const prop = rule.slice(0, colonIdx).trim().toLowerCase()
-    const val = rule.slice(colonIdx + 1).trim()
-    if (!ALLOWED_CSS_PROPS.has(prop) || !val) return
-    if (/url\s*\(|expression\s*\(|javascript:|@import/i.test(val)) return
-    styleObj[prop] = val
+  cssString.split(';').forEach((rule) => {
+    const [prop, val] = rule.split(':')
+    if (prop && val) {
+      styleObj[prop.trim()] = val.trim()
+    }
   })
   return styleObj
 }
@@ -366,7 +366,7 @@ const navPos = computed(() => pageStyle.value.navPosition || 'top')
 
 const pageWrapperStyle = computed(() => ({
   backgroundColor: pageStyle.value.backgroundColor || 'transparent',
-  backgroundImage: pageStyle.value.backgroundImage ? `url(${sanitizeUrl(pageStyle.value.backgroundImage)})` : 'none',
+  backgroundImage: pageStyle.value.backgroundImage ? `url(${pageStyle.value.backgroundImage})` : 'none',
   backgroundSize: 'cover',
   backgroundPosition: 'center',
   padding: pageStyle.value.backgroundColor ? '20px' : '0',
@@ -440,6 +440,13 @@ const computeStyle = (el) => {
 }
 
 const handleSubmit = () => {
+  if (props.existingRegistration) {
+    emit('update-submissions', {
+      registrationId: props.existingRegistration.id,
+      submissions_json: customJsonState.value
+    })
+    return
+  }
   emit('submit-registration', {
     user_id: props.currentUser.id,
     event_id: props.event.id,

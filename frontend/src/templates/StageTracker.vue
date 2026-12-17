@@ -36,6 +36,7 @@
           {{ m.user?.full_name?.split(' ')[0] }} {{ m.user?.full_name?.split(' ')[1]?.[0] }}.
           <small v-if="m.is_captain">(кап.)</small>
           <small v-else-if="m.invite_status === 'invited'">(ожидает)</small>
+          <small v-else-if="m.invite_status === 'declined'">(отказ)</small>
         </span>
       </div>
     </div>
@@ -119,7 +120,8 @@ const statusNames = {
   registered: 'Заявка подана',
   participant: 'Участник',
   finalist: 'Финалист',
-  winner: 'Победитель / Призёр'
+  prize_winner: 'Призёр',
+  winner: 'Победитель'
 }
 
 // Разбиваем строку "Регистрация,Отбор,Финал" в массив

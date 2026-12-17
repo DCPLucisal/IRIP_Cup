@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional, Union
-from services.ai_services.ai_parsing import parse_single_url, scrape_new_events, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+from services.parsing_services.hackrus_parser import get_actual_events
 import httpx
+from models import models
 import io
 import csv
 
@@ -14,9 +15,8 @@ import json
 import os
 import uuid
 from fastapi import UploadFile, File, Form
+from starlette.datastructures import UploadFile as FormFile  # из формы приходит именно этот класс
 from services.cert_service.generator import generate_certificate_pdf
-
-
 
 STATUS_DEFAULT_LABELS = {
     "winner": "Победитель",
@@ -57,10 +57,9 @@ def get_events(
     category: Optional[str] = None,
     source_type: Optional[str] = None,
     user_group: Optional[str] = None,
-    include_drafts: Optional[bool] = False,
     db: Session = Depends(get_db)
 ):
-    return DBRepository.get_all_events(db, category, source_type, user_group, include_drafts)
+    return DBRepository.get_all_events(db, category, source_type, user_group)
 
 @router.get("/events/{event_id}", response_model=schemas.EventOut)
 def get_event_detail(event_id: int, db: Session = Depends(get_db)):
@@ -125,6 +124,7 @@ def export_participants_csv(event_id: int, db: Session = Depends(get_db)):
     writer = csv.writer(output, delimiter=";")
     writer.writerow(["ID заявки", "ФИО капитана/участника", "Группа", "Команда", "Телефон", "Email", "Статус", "Результат"])
     
+    registered_ids = {p.user_id for p in participants}
     for p in participants:
         writer.writerow([
             p.id,
@@ -136,6 +136,19 @@ def export_participants_csv(event_id: int, db: Session = Depends(get_db)):
             p.status,
             p.result_detail or ""
         ])
+        # Принявшие приглашение участники команды, у которых нет собственной заявки
+        for m in p.members:
+            if m.user and m.invite_status == "accepted" and m.user_id not in registered_ids:
+                writer.writerow([
+                    p.id,
+                    m.user.full_name,
+                    m.user.group_or_dept or "",
+                    p.team_name or "",
+                    "",
+                    m.user.email or "",
+                    p.status,
+                    p.result_detail or ""
+                ])
     
     output.seek(0)
     return StreamingResponse(
@@ -150,9 +163,7 @@ def get_active_banners(user_id: int, user_group: Optional[str] = None, db: Sessi
 
 @router.post("/banners/dismiss")
 def dismiss_banner(payload: schemas.BannerDismiss, db: Session = Depends(get_db)):
-    DBRepository.dismiss_banner(db, payload.user_id, payload.event_id)
-    return {"status": "ok"}
-
+    return DBRepository.dismiss_banner(db, payload.user_id, payload.event_id)
 
 @router.post("/ai/parse-url", response_model=schemas.EventOut)
 async def ai_parse_external_event(payload: schemas.AIParseRequest, db: Session = Depends(get_db)):
@@ -162,33 +173,10 @@ async def ai_parse_external_event(payload: schemas.AIParseRequest, db: Session =
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ошибка парсинга: {str(e)}")
 
-@router.post("/ai/scrape/{source}")
-async def ai_scrape_source(source: str, db: Session = Depends(get_db)):
-    existing = {e.external_url for e in DBRepository.get_all_events(db) if e.external_url}
-    new_events = await scrape_new_events(source, existing)
-    created = [DBRepository.create_event(db, item) for item in new_events]
-    return {"status": "ok", "created_count": len(created), "events": created}
 
 @router.post("/ai/generate-template")
 async def ai_generate_event_block(payload: schemas.AIGenerateTextRequest):
-    if not LLM_API_KEY:
-        return {"generated_text": f"Официальное описание мероприятия: {payload.keywords}"}
-    
-    async with httpx.AsyncClient(timeout=30) as client:
-        r = await client.post(
-            f"{LLM_BASE_URL}/chat/completions",
-            headers={"Authorization": f"Bearer {LLM_API_KEY}"},
-            json={
-                "model": LLM_MODEL,
-                "messages": [
-                    {"role": "system", "content": "Ты помощник организатора студенческих мероприятий РТУ МИРЭА. Напиши краткий, структурированный и официальный текст для карточки мероприятия или диплома."},
-                    {"role": "user", "content": payload.keywords}
-                ]
-            }
-        )
-        r.raise_for_status()
-        text = r.json()["choices"][0]["message"]["content"]
-        return {"generated_text": text.strip()}
+    return {"generated_text": f"Официальное описание мероприятия: {payload.keywords}"}
 
 @router.post("/events/{event_id}/issue-certificates")
 async def issue_event_certificates(
@@ -210,14 +198,14 @@ async def issue_event_certificates(
         raise HTTPException(status_code=400, detail=f"Некорректный формат JSON: {e}")
 
     bg_path = None
-    if isinstance(bg_file, UploadFile) and bg_file.filename:
+    if isinstance(bg_file, FormFile) and bg_file.filename:
         os.makedirs("static/cert_templates", exist_ok=True)
         ext = os.path.splitext(bg_file.filename)[1] or ".png"
         bg_path = os.path.join("static/cert_templates", f"bg_{event_id}_{uuid.uuid4().hex[:6]}{ext}")
         with open(bg_path, "wb") as f:
             f.write(await bg_file.read())
 
-    if isinstance(csv_table, UploadFile) and csv_table.filename:
+    if isinstance(csv_table, FormFile) and csv_table.filename:
         raw_bytes = await csv_table.read()
         text_content = raw_bytes.decode("utf-8-sig", errors="ignore")
         lines = text_content.splitlines()
@@ -284,7 +272,7 @@ async def issue_event_certificates(
 
         member_certs = {}
         for member in reg.members:
-            if member.user_id != reg.user_id and member.user:
+            if member.user_id != reg.user_id and member.user and member.invite_status == "accepted":
                 m_ctx = {
                     "user_id": member.user.id,
                     "full_name": member.user.full_name,
@@ -341,65 +329,34 @@ def update_event(event_id: int, event_data: dict, db: Session = Depends(get_db))
     return updated
 
 
-import base64
-import hashlib
-import hmac
-import time
-
-@router.post("/auth/moodle-sso")
-def verify_moodle_sso_token(payload: schemas.MoodleSSORequest, db: Session = Depends(get_db)):
-    """
-    Проверяет криптографическую подпись (HMAC-SHA256) и срок жизни JWT-токена,
-    сформированного PHP-плагином Moodle (local_mirea_events).
-    """
-    parts = payload.token.strip().split(".")
-    if len(parts) != 3:
-        raise HTTPException(status_code=401, detail="Некорректный формат JWT-токена Moodle")
-
-    header_b64, body_b64, sig_b64 = parts
-    secret = os.getenv("MOODLE_JWT_SECRET", "mirea-sdo-moodle-bridge-secret-2026").encode("utf-8")
-
-    # Проверяем подпись HMAC-SHA256 (защита от подделки роли и профиля)
-    expected_sig = hmac.new(secret, f"{header_b64}.{body_b64}".encode("utf-8"), hashlib.sha256).digest()
-    expected_sig_b64 = base64.urlsafe_b64encode(expected_sig).rstrip(b"=").decode("utf-8")
-
-    if not hmac.compare_digest(sig_b64, expected_sig_b64):
-        raise HTTPException(status_code=401, detail="Недействительная цифровая подпись токена Moodle")
-
-    # Декодируем данные пользователя из payload
-    padded_body = body_b64 + "=" * (-len(body_b64) % 4)
-    try:
-        user_claims = json.loads(base64.urlsafe_b64decode(padded_body).decode("utf-8"))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Ошибка декодирования данных токена")
-
-    # Проверяем срок действия токена (защита от перехвата и повторного использования)
-    if user_claims.get("exp", 0) < int(time.time()):
-        raise HTTPException(status_code=401, detail="Срок действия токена Moodle истёк")
-
-    # Ищем пользователя в БД по email или создаём профиль из данных Moodle
-    email = user_claims.get("email")
-    user = db.query(models.User).filter(models.User.email == email).first() if email else None
-
-    if not user:
-        user = models.User(
-            full_name=user_claims.get("full_name", "Пользователь СДО"),
-            role=user_claims.get("role", "student"),
-            group_or_dept=user_claims.get("group") or None,
-            email=email,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
-    return {
-        "status": "authenticated",
-        "source": "moodle_php_bridge",
-        "user": {
-            "id": user.id,
-            "full_name": user.full_name,
-            "role": user.role,
-            "group_or_dept": user.group_or_dept,
-            "email": user.email,
-        },
+@router.post("/ai/scrape/{source}")
+async def scrape_external_events(source: str = "all", db: Session = Depends(get_db)):
+    existing_urls = {
+        e.external_url
+        for e in db.query(models.Event).filter(models.Event.external_url.isnot(None)).all()
     }
+    parsed_items = await get_actual_events(existing_urls=existing_urls)
+    created_count = 0
+
+    for item in parsed_items:
+        new_ev = models.Event(
+            title=item["title"],
+            category="olympiad" if item["category"] == "olympiad" else "hackathon",
+            source_type="external_ai",
+            description=item["description"],
+            event_date=item["event_date"],
+            deadline=item["event_date"],
+            stages_list=item["stages_list"],
+            current_stage="Регистрация",
+            external_url=item["external_url"],
+            cover_url=item["cover_url"],
+            is_team_event=True,
+            max_team_size=5,
+            status="published",
+        )
+        db.add(new_ev)
+        created_count += 1
+
+    db.commit()
+    return {"status": "ok", "created_count": created_count}
+

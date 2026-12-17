@@ -1,7 +1,5 @@
 from sqlalchemy.orm import Session, joinedload
 from models import models
-from services.encryption_service.encryption import crypto_service
-
 
 class DBRepository:
     @staticmethod
@@ -35,7 +33,7 @@ class DBRepository:
 
             member_certs = item.get("member_certs", {})
             for member in reg.members:
-                if member.user_id != reg.user_id:
+                if member.user_id != reg.user_id and member.invite_status == "accepted":
                     member_cert_url = member_certs.get(member.user_id, item["certificate_url"])
                     existing_member_reg = (
                         db.query(models.Registration)
@@ -92,7 +90,7 @@ class DBRepository:
 
 
     @staticmethod
-    def get_all_events(db: Session, category: str = None, source_type: str = None, user_group: str = None, include_drats = False):
+    def get_all_events(db: Session, category: str = None, source_type: str = None, user_group: str = None):
         query = db.query(models.Event)
         if category:
             query = query.filter(models.Event.category == category)
@@ -109,10 +107,6 @@ class DBRepository:
                 or "ALL" in e.target_groups 
                 or group_prefix in [g.upper() for g in e.target_groups]
             ]
-
-        if not(include_drats):
-            events = [event for event in events if event.status == "published"]
-            
         return events
 
 
@@ -142,7 +136,7 @@ class DBRepository:
 
     @staticmethod
     def get_event_participants(db: Session, event_id: int):
-        regs = (
+        return (
             db.query(models.Registration)
             .options(
                 joinedload(models.Registration.user),
@@ -151,11 +145,6 @@ class DBRepository:
             .filter(models.Registration.event_id == event_id)
             .all()
         )
-        for reg in regs:
-            db.expunge(reg)
-            reg.phone = crypto_service.decrypt(reg.phone)
-            reg.email = crypto_service.decrypt(reg.email)
-        return regs
 
     @staticmethod
     def create_registration(
@@ -169,8 +158,6 @@ class DBRepository:
         external_team_info: str = None,
         submissions_json: dict = None
     ):
-        phone=crypto_service.encrypt(phone),
-        email=crypto_service.encrypt(email),
         existing = (
             db.query(models.Registration)
             .filter(
@@ -273,47 +260,20 @@ class DBRepository:
 
     # --- БАННЕРЫ ---
     @staticmethod
-    def get_active_banners(db: Session, user_id: int, user_group: str = None):
+    def get_active_banners(db: Session, user_id: int):
         dismissed_ids = [
-            d.event_id
-            for d in db.query(models.DismissedBanner)
+            b.event_id for b in db.query(models.DismissedBanner)
             .filter(models.DismissedBanner.user_id == user_id)
             .all()
         ]
-        query = db.query(models.Event).filter(
-            models.Event.is_banner == True,
-            models.Event.status == "published"
-        )
+        query = db.query(models.Event).filter(models.Event.is_banner == True)
         if dismissed_ids:
             query = query.filter(~models.Event.id.in_(dismissed_ids))
-
-        banners = query.all()
-        if user_group:
-            group_prefix = user_group.split("-")[0].upper()
-            banners = [
-                b for b in banners
-                if not b.target_groups
-                or "ALL" in b.target_groups
-                or group_prefix in [g.upper() for g in b.target_groups]
-            ]
-        return banners
-
-
-    @staticmethod
-    def update_event(db: Session, event_id: int, update_data: dict):
-        ev = db.query(models.Event).filter(models.Event.id == event_id).first()
-        if not ev:
-            return None
-        for key, value in update_data.items():
-            if hasattr(ev, key) and value is not None:
-                setattr(ev, key, value)
-        db.commit()
-        db.refresh(ev)
-        return ev
+        return query.all()
 
     @staticmethod
     def dismiss_banner(db: Session, user_id: int, event_id: int):
-        exists = (
+        existing = (
             db.query(models.DismissedBanner)
             .filter(
                 models.DismissedBanner.user_id == user_id,
@@ -321,6 +281,20 @@ class DBRepository:
             )
             .first()
         )
-        if not exists:
-            db.add(models.DismissedBanner(user_id=user_id, event_id=event_id))
+        if not existing:
+            banner = models.DismissedBanner(user_id=user_id, event_id=event_id)
+            db.add(banner)
             db.commit()
+        return {"status": "ok"}
+
+    @staticmethod
+    def update_event(db: Session, event_id: int, update_data: dict):
+        event = db.query(models.Event).filter(models.Event.id == event_id).first()
+        if not event:
+            return None
+        for key, value in update_data.items():
+            if value is not None:
+                setattr(event, key, value)
+        db.commit()
+        db.refresh(event)
+        return event

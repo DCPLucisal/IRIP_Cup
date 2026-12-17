@@ -92,7 +92,7 @@
               >
                 На сайт
               </a>
-            <p class="copyright" v-if="activeTab === 'external_ai'">Мероприятие взято с сайта <a href="https://codenrock.com" target="_blank">codenrock</a></p>
+            <p class="copyright" v-if="activeTab === 'external_ai'">Мероприятие взято с сайта <a href="https://www.xn--80aa3anexr8c.xn--p1acf/" target="_blank">хакатоны.рус</a></p>
             </div>
 
           </div>
@@ -163,23 +163,24 @@ const activeTab = ref('university')
 const hasAutoScraped = ref(false)
 const isAutoLoading = ref(false)
 
-async function switchTab(tab) {
-  activeTab.value = tab
-  if (tab === 'external_ai' && !hasAutoScraped.value) {
-    hasAutoScraped.value = true
+const hasTriedAutoScrape = ref(false)
+
+async function switchTab(tabName) {
+  activeTab.value = tabName
+  if (tabName === 'external_ai' && !filteredList.value.length && !hasTriedAutoScrape.value) {
+    hasTriedAutoScrape.value = true
     isAutoLoading.value = true
     try {
-      const res = await api.scrapeEvents('all')
-      if (res.data && res.data.created_count > 0) {
-        emit('refresh')
-      }
+      await api.scrapeEvents('all')
+      emit('refresh')
     } catch (err) {
-      console.warn('Фоновый ИИ-сбор не выполнен:', err)
+      console.error('Ошибка автосбора внешних мероприятий:', err)
     } finally {
       isAutoLoading.value = false
     }
   }
 }
+
 
 const categoryNames = {
   hackathon: 'Хакатон',
@@ -209,6 +210,11 @@ function isRegistered(eventId) {
   return registeredEventIds.value.has(eventId)
 }
 
+function sanitizeUrl(url) {
+  if (!url) return '#'
+  const clean = String(url).trim()
+  return clean.startsWith('https://') || clean.startsWith('http://') ? clean : '#'
+}
 
 
 function handleOpen(eventId) {

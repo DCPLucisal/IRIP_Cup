@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from core.database import engine, Base, SessionLocal
+from core.moodle import MOODLE_MODE, require_moodle_secret
 from models import models
 from api.router import router as main_router
 
@@ -21,10 +22,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+if MOODLE_MODE:
+    app.middleware("http")(require_moodle_secret)
+
 
 def seed_data():
     db = SessionLocal()
-    if db.query(models.User).count() == 0:
+    if db.query(models.EventTemplate).count() == 0:
         users = [
             models.User(
                 id=1,
@@ -65,7 +69,6 @@ def seed_data():
 
         templates = [
             models.EventTemplate(
-                id=1,
                 name="Хакатон (Регистрация + Декларация + Сдача решения)",
                 template_type="full_event",
                 category="hackathon",
@@ -97,7 +100,6 @@ def seed_data():
                 }
             ),
             models.EventTemplate(
-                id=2,
                 name="Блок: Декларация проекта (User Cases)",
                 template_type="single_block",
                 category="hackathon",
@@ -112,7 +114,8 @@ def seed_data():
             )
         ]
 
-        db.add_all(users)
+        if not MOODLE_MODE:
+            db.add_all(users)
         db.add_all(templates)
         db.commit()
     db.close()
@@ -121,3 +124,9 @@ def seed_data():
 seed_data()
 
 app.include_router(main_router)
+
+if MOODLE_MODE:
+    from api.moodle import router as moodle_router
+
+    app.include_router(moodle_router)
+
