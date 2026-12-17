@@ -17,7 +17,7 @@
         </div>
       </div>
 
-      <div class="text_content">
+      <div class="text_content" style="cursor: pointer;" @click="$emit('open-event', event.id)">
         <div class="title_row">
           <h3 class="announce_title">{{ event.title }}</h3>
           <span class="deadline_badge" v-if="event.deadline">до {{ event.deadline }}</span>
@@ -25,13 +25,23 @@
         <p class="announce_desc">{{ event.description }}</p>
       </div>
 
-      <button 
-        class="dismiss_btn" 
-        @click="$emit('dismiss', event.id)"
-        title="Скрыть объявление"
-      >
-        Понятно ✕
-      </button>
+      <div class="banner_actions">
+        <button
+          type="button"
+          class="open_btn"
+          @click="$emit('open-event', event.id)"
+        >
+          Открыть 
+        </button>
+        <button 
+          type="button"
+          class="dismiss_btn" 
+          @click="$emit('dismiss', event.id)"
+          title="Скрыть объявление"
+        >
+          Понятно 
+        </button>
+      </div>
     </div>
   </aside>
 </template>
@@ -44,14 +54,14 @@ defineProps({
   }
 })
 
-defineEmits(['dismiss'])
+const emit = defineEmits(['dismiss', 'open-event'])
 </script>
 
 <style lang="css" scoped>
 .announcments_container {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
   margin-bottom: 20px;
 }
 
@@ -59,15 +69,15 @@ defineEmits(['dismiss'])
   position: relative;
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 16px 22px;
+  gap: 14px;
+  padding: 14px 18px;
   border-radius: 10px;
-  
   background: linear-gradient(90deg, #f8faff 0%, #eef2ff 60%, #e0e7ff 100%);
   border: 1px solid #a5b4fc;
   border-left: 5px solid #2b4acb;
   box-shadow: 0 3px 12px rgba(37, 65, 178, 0.08);
   overflow: hidden;
+  min-width: 0;
 }
 
 .announcment::after {
@@ -120,6 +130,32 @@ defineEmits(['dismiss'])
   color: #1e2952;
   line-height: 1.3;
 }
+
+.banner_actions {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.open_btn {
+  background: #19468D;
+  border: 1px solid #19468D;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.open_btn:hover {
+  background: #12356E;
+}
+
 
 .deadline_badge {
   font-size: 11.5px;

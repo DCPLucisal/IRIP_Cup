@@ -5,18 +5,23 @@
       <div class="topbar-left">
         <input
           v-model="eventTitle"
+          :style="titleError ? { borderColor: '#dc2626', backgroundColor: '#fef2f2' } : {}"
           class="event-title-input"
-          placeholder="Название мероприятия (например: Хакатон ИРИП 2026)..."
+          :placeholder="titleError ? 'Необходимо ввести название!' : 'Название мероприятия'"
         />
       </div>
       <div class="topbar-actions">
         <button type="button" class="btn-outline" @click="previewMode = !previewMode">
           {{ previewMode ? 'Режим редактора' : 'Предпросмотр сайта' }}
         </button>
-        <button type="button" class="btn-primary" @click="emitPublish">
-          {{ initialEvent ? 'Сохранить изменения' : 'Сохранить и опубликовать' }}
+        <button type="button" class="btn-outline" @click="emitSave('draft')">
+          Сохранить черновик
+        </button>
+        <button type="button" class="btn-primary" @click="emitSave('published')">
+          Опубликовать
         </button>
       </div>
+
     </div>
 
     <!-- Основная 3-колоночная рабочая область -->
@@ -255,11 +260,17 @@
                       [Файл] {{ child.props.text || 'Документ.pdf' }}
                     </div>
                     <div v-else-if="child.type === 'img'" class="el-img-box">
-                      <img v-if="child.props.url" :src="child.props.url" alt="" />
+                      <img v-if="child.props.url" :src="sanitizeUrl(child.props.url)" alt="" />
                       <span v-else>Изображение</span>
                     </div>
-                    <a v-else-if="child.type === 'link'" href="#" @click.prevent class="el-link">
-                      {{ child.props.text || child.props.url }}
+                    <a
+                      v-else-if="el.type === 'link'"
+                      :href="sanitizeUrl(el.props.url)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="el-link"
+                    >
+                      {{ el.props.text || el.props.url || 'Ссылка' }}
                     </a>
                   </div>
                   <div v-if="!previewMode && !(el.children && el.children.length)" class="empty-div-hint">
@@ -304,12 +315,18 @@
 
               <!-- 6. КАРТИНКА / БАННЕР -->
               <div v-else-if="el.type === 'img'" class="el-img-box">
-                <img v-if="el.props.url" :src="el.props.url" alt="" />
+                <img v-if="el.props.url" :src="sanitizeUrl(el.props.url)" alt="" />
                 <span v-else>Баннер / Изображение (укажите URL справа)</span>
               </div>
 
               <!-- 7. ССЫЛКА -->
-              <a v-else-if="el.type === 'link'" href="#" @click.prevent class="el-link">
+              <a
+                v-else-if="el.type === 'link'"
+                :href="sanitizeUrl(el.props.url)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="el-link"
+              >
                 {{ el.props.text || el.props.url || 'Ссылка' }}
               </a>
             </div>
@@ -430,14 +447,6 @@
             class="ctrl-input code-font"
             placeholder="border: 1px solid #cbd5e1; box-shadow: 0 4px 12px rgba(0,0,0,0.06);"
           ></textarea>
-          <input
-            v-model="aiStylePrompt"
-            class="ctrl-input"
-            placeholder="Запрос ИИ: карточка в стиле хакатона..."
-          />
-          <button type="button" class="btn-outline full-w" @click="generateElementStyleWithAI">
-            Сгенерировать стиль через ИИ
-          </button>
         </div>
 
         <!-- РЕЖИМ 2: Глобальные настройки микросайта (когда элемент не выбран) -->
@@ -508,7 +517,7 @@ const elementIcons = {
 
 const leftTab = ref('elements')
 const previewMode = ref(false)
-const eventTitle = ref('Хакатон «Кубок ИРИП 2026»')
+const eventTitle = ref('')
 const aiStylePrompt = ref('')
 
 const structure = ref({
@@ -598,6 +607,21 @@ watch(
   },
   { immediate: true }
 )
+
+const sanitizeUrl = (url) => {
+  if (!url) return ''
+  const clean = String(url).trim()
+  if (clean.startsWith('https://') || clean.startsWith('http://') || clean.startsWith('/')) {
+    return clean
+  }
+  return '#'
+}
+
+const ALLOWED_CSS_PROPS = new Set([
+  'color', 'background-color', 'background', 'border', 'border-radius',
+  'padding', 'margin', 'font-size', 'font-weight', 'text-align',
+  'box-shadow', 'max-width', 'width', 'min-height', 'flex', 'gap'
+])
 
 
 const currentTab = computed(() => structure.value.tabs[activeTabIndex.value])
@@ -707,6 +731,31 @@ const addElement = (type) => {
   }
   selectedId.value = newEl.id
 }
+
+async function handleSave(targetStatus = 'draft') {
+  if (!form.title?.trim()) {
+    alert('Введите название мероприятия!')
+    return
+  }
+
+  const payload = {
+    ...form,
+    status: targetStatus
+  }
+
+  try {
+    if (props.initialEvent?.id) {
+      await api.updateEvent(props.initialEvent.id, payload)
+    } else {
+      await api.createEvent(payload)
+    }
+    form.status = targetStatus
+    emit('saved')
+  } catch (err) {
+    alert('Ошибка сохранения: ' + JSON.stringify(err.response?.data?.detail || err.message))
+  }
+}
+
 
 const moveRootElement = (idx, dir) => {
   const list = currentTab.value?.elements
@@ -824,11 +873,14 @@ const insertBlockTemplate = (tpl) => {
 const parseCustomCss = (cssString) => {
   if (!cssString) return {}
   const styleObj = {}
-  cssString.split(';').forEach((rule) => {
-    const [prop, val] = rule.split(':')
-    if (prop && val) {
-      styleObj[prop.trim()] = val.trim()
-    }
+  String(cssString).split(';').forEach((rule) => {
+    const colonIdx = rule.indexOf(':')
+    if (colonIdx === -1) return
+    const prop = rule.slice(0, colonIdx).trim().toLowerCase()
+    const val = rule.slice(colonIdx + 1).trim()
+    if (!ALLOWED_CSS_PROPS.has(prop) || !val) return
+    if (/url\s*\(|expression\s*\(|javascript:|@import/i.test(val)) return
+    styleObj[prop] = val
   })
   return styleObj
 }
@@ -837,7 +889,7 @@ const computePageStyle = computed(() => {
   const ps = structure.value.pageStyle
   return {
     backgroundColor: ps.backgroundColor,
-    backgroundImage: ps.backgroundImage ? `url(${ps.backgroundImage})` : 'none',
+    backgroundImage: ps.backgroundImage ? `url(${sanitizeUrl(ps.backgroundImage)})` : 'none',
     backgroundSize: 'cover',
     backgroundPosition: 'center',
     ...parseCustomCss(ps.customCss)
@@ -882,12 +934,22 @@ const generateElementStyleWithAI = () => {
   aiStylePrompt.value = ''
 }
 
-const emitPublish = () => {
+const titleError = ref(false)
+
+const emitSave = (targetStatus) => {
+  if (!eventTitle.value.trim()) {
+    titleError.value = true
+    return
+  }
+  titleError.value = false
   emit('publish', {
-    title: eventTitle.value,
-    structure_json: structure.value
+    title: eventTitle.value.trim(),
+    structure_json: structure.value,
+    status: targetStatus
   })
 }
+
+
 </script>
 
 

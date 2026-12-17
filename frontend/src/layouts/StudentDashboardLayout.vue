@@ -6,11 +6,13 @@ import api from '../api/client'
 import BaseSdoLayout from './BaseSdoLayout.vue'
 import LksLayout from './LksLayout.vue'
 import CoursesView from './Courses.vue'
-import AlertBanner from '../templates/AlertBanner.vue'
 import EventsSidebar from '../templates/EventsSidebar.vue'
 import EventCard from '../templates/EventCard.vue'
 import StageTracker from '../templates/StageTracker.vue'
 import CertificatesList from '../templates/CertificatesList.vue'
+
+
+
 
 const props = defineProps({
   currentUser: {
@@ -31,6 +33,7 @@ const props = defineProps({
   }
 })
 
+
 const emit = defineEmits([
   'update:activeRole',
   'change-user',
@@ -38,14 +41,20 @@ const emit = defineEmits([
   'refresh-invites'
 ])
 
-// 2 главных шага (экрана) студента: 'sdo' (Шаг 1) | 'lks' (Шаг 2)
 const studentStep = ref('sdo')
-
-// Вкладка внутри СДО: 'courses' | 'home' | 'events' | 'profile'
 const sdoTab = ref('courses')
-
-// Выбранное мероприятие для открытия карточки регистрации / сдачи решений
 const activeEvent = ref(null)
+
+watch(
+  () => [props.currentUser?.id, props.activeRole],
+  () => {
+    activeEvent.value = null
+    loadStudentData()
+    if (studentStep.value === 'lks') loadCertificates()
+  }
+)
+
+
 
 // Данные из бэкенда
 const banners = ref([])
@@ -64,8 +73,7 @@ const currentRegistrationForActiveEvent = computed(() => {
 async function loadStudentData() {
   if (!props.currentUser?.id) return
   const uid = props.currentUser.id
-  const grp = props.currentUser.group_or_dept || null
-
+  const grp = props.activeRole === 'student' ? (props.currentUser.group_or_dept || null) : null
   try {
     const [bRes, eRes, rRes] = await Promise.all([
       api.getActiveBanners(uid, grp),
@@ -201,14 +209,6 @@ async function handleAiScrape() {
   }
 }
 
-watch(
-  () => props.currentUser?.id,
-  () => {
-    activeEvent.value = null
-    loadStudentData()
-    if (studentStep.value === 'lks') loadCertificates()
-  }
-)
 
 onMounted(() => {
   loadStudentData()
@@ -262,12 +262,7 @@ onMounted(() => {
       @toggle-invites="emit('toggle-invites')"
     >
       <!-- Уведомления о новых хакатонах/олимпиадах сверху -->
-      <AlertBanner
-        v-if="banners.length"
-        :banners="banners"
-        @open-event="handleOpenEventById"
-        @dismiss="handleDismissBanner"
-      />
+
 
       <!-- Если выбрано мероприятие -->
       <div v-if="activeEvent" class="event-card-wrapper">
@@ -296,9 +291,9 @@ onMounted(() => {
 
 
       <!-- Основная сетка СДО: слева курсы/заявки, справа боковая панель мероприятий -->
-      <div v-else class="sdo-two-columns">
-        <div class="sdo-main-col">
-                  <!-- Плашка активных мероприятий, в которых пользователь сейчас участвует -->
+      <!-- Основная сетка СДО -->
+      <div v-else class="sdo-single-col">
+        <!-- Плашка активных мероприятий, в которых пользователь сейчас участвует -->
         <div v-if="activeRegistrations.length" class="active-events-strip">
           <div class="strip-head">
             <strong>Ваши активные мероприятия ({{ activeRegistrations.length }})</strong>
@@ -319,27 +314,25 @@ onMounted(() => {
           </div>
         </div>
 
-          <CoursesView v-if="sdoTab === 'courses' || sdoTab === 'home'" :role="activeRole" />
-
-          <StageTracker
-            :registrations="registrations"
-            @open-event="handleOpenEventById"
-            @go-submit="(reg) => handleOpenEventById(reg.event_id)"
-          />
-        </div>
-
-        <aside class="sdo-side-col">
-          <EventsSidebar
-            :filter_events="events"
-            :user-registrations="registrations"
-            :user-role="activeRole"
-            @open-event="handleOpenEventById"
-            @register="handleSelectEvent"
-            @refresh="loadStudentData"
-            @view-all="sdoTab = 'events'"
-          />
-        </aside>
+        <CoursesView v-if="sdoTab === 'courses' || sdoTab === 'home'" :role="activeRole" />
+        <StageTracker
+          :registrations="registrations"
+          @open-event="handleOpenEventById"
+          @go-submit="(reg) => handleOpenEventById(reg.event_id)"
+        />
       </div>
+
+      <!-- Выдвижная панель мероприятий слева -->
+      <EventsSidebar
+        :filter_events="events"
+        :user-registrations="registrations"
+        :user-role="activeRole"
+        @open-event="handleOpenEventById"
+        @register="handleSelectEvent"
+        @refresh="loadStudentData"
+        @view-all="sdoTab = 'events'"
+      />
+
     </BaseSdoLayout>
 
     <!-- ЭКРАН 2: ЛКС УНИВЕРСИТАТЕТА (МОИ СЕРТИФИКАТЫ) -->

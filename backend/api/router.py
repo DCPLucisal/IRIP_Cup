@@ -16,6 +16,8 @@ import uuid
 from fastapi import UploadFile, File, Form
 from services.cert_service.generator import generate_certificate_pdf
 
+
+
 STATUS_DEFAULT_LABELS = {
     "winner": "Победитель",
     "prize_winner": "Призёр",
@@ -55,9 +57,10 @@ def get_events(
     category: Optional[str] = None,
     source_type: Optional[str] = None,
     user_group: Optional[str] = None,
+    include_drafts: Optional[bool] = False,
     db: Session = Depends(get_db)
 ):
-    return DBRepository.get_all_events(db, category, source_type, user_group)
+    return DBRepository.get_all_events(db, category, source_type, user_group, include_drafts)
 
 @router.get("/events/{event_id}", response_model=schemas.EventOut)
 def get_event_detail(event_id: int, db: Session = Depends(get_db)):
@@ -147,7 +150,9 @@ def get_active_banners(user_id: int, user_group: Optional[str] = None, db: Sessi
 
 @router.post("/banners/dismiss")
 def dismiss_banner(payload: schemas.BannerDismiss, db: Session = Depends(get_db)):
-    return DBRepository.dismiss_banner(db, payload.user_id, payload.event_id)
+    DBRepository.dismiss_banner(db, payload.user_id, payload.event_id)
+    return {"status": "ok"}
+
 
 @router.post("/ai/parse-url", response_model=schemas.EventOut)
 async def ai_parse_external_event(payload: schemas.AIParseRequest, db: Session = Depends(get_db)):
@@ -334,3 +339,67 @@ def update_event(event_id: int, event_data: dict, db: Session = Depends(get_db))
     if not updated:
         raise HTTPException(status_code=404, detail="Мероприятие не найдено")
     return updated
+
+
+import base64
+import hashlib
+import hmac
+import time
+
+@router.post("/auth/moodle-sso")
+def verify_moodle_sso_token(payload: schemas.MoodleSSORequest, db: Session = Depends(get_db)):
+    """
+    Проверяет криптографическую подпись (HMAC-SHA256) и срок жизни JWT-токена,
+    сформированного PHP-плагином Moodle (local_mirea_events).
+    """
+    parts = payload.token.strip().split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=401, detail="Некорректный формат JWT-токена Moodle")
+
+    header_b64, body_b64, sig_b64 = parts
+    secret = os.getenv("MOODLE_JWT_SECRET", "mirea-sdo-moodle-bridge-secret-2026").encode("utf-8")
+
+    # Проверяем подпись HMAC-SHA256 (защита от подделки роли и профиля)
+    expected_sig = hmac.new(secret, f"{header_b64}.{body_b64}".encode("utf-8"), hashlib.sha256).digest()
+    expected_sig_b64 = base64.urlsafe_b64encode(expected_sig).rstrip(b"=").decode("utf-8")
+
+    if not hmac.compare_digest(sig_b64, expected_sig_b64):
+        raise HTTPException(status_code=401, detail="Недействительная цифровая подпись токена Moodle")
+
+    # Декодируем данные пользователя из payload
+    padded_body = body_b64 + "=" * (-len(body_b64) % 4)
+    try:
+        user_claims = json.loads(base64.urlsafe_b64decode(padded_body).decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Ошибка декодирования данных токена")
+
+    # Проверяем срок действия токена (защита от перехвата и повторного использования)
+    if user_claims.get("exp", 0) < int(time.time()):
+        raise HTTPException(status_code=401, detail="Срок действия токена Moodle истёк")
+
+    # Ищем пользователя в БД по email или создаём профиль из данных Moodle
+    email = user_claims.get("email")
+    user = db.query(models.User).filter(models.User.email == email).first() if email else None
+
+    if not user:
+        user = models.User(
+            full_name=user_claims.get("full_name", "Пользователь СДО"),
+            role=user_claims.get("role", "student"),
+            group_or_dept=user_claims.get("group") or None,
+            email=email,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    return {
+        "status": "authenticated",
+        "source": "moodle_php_bridge",
+        "user": {
+            "id": user.id,
+            "full_name": user.full_name,
+            "role": user.role,
+            "group_or_dept": user.group_or_dept,
+            "email": user.email,
+        },
+    }

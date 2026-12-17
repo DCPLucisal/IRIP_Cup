@@ -18,7 +18,7 @@
         </div>
       </div>
 
-      <!-- Вкладки: Вузовские / Внешние (AI) -->
+      <!-- Вкладки: Вузовские / Внешние  -->
       <div v-if="userRole !== 'teacher'" class="sidebar_tabs">
         <button
           type="button"
@@ -32,7 +32,7 @@
           :class="['tab_btn', { active: activeTab === 'external_ai' }]"
           @click="switchTab('external_ai')"
         >
-          Внешние (AI)
+          Внешние 
         </button>
       </div>
 
@@ -62,7 +62,6 @@
               {{ event.is_team_event ? 'Команда (до ' + event.max_team_size + ')' : 'Соло' }}
             </span>
             <span class="format_tag ai_tag" v-else>
-              Подборка ИИ
             </span>
 
             <template v-if="event.source_type === 'university'">
@@ -80,31 +79,34 @@
                 class="action_btn"
                 @click="handleRegister(event)"
               >
-                {{ userRole === 'teacher' ? 'В жюри →' : 'Участвовать' }}
+                {{ userRole === 'teacher' ? 'В жюри' : 'Участвовать' }}
               </button>
             </template>
 
+            <div v-else class="external_footer">
+              <a
+                :href="sanitizeUrl(event.external_url)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="action_btn external_btn"
+              >
+                На сайт
+              </a>
+            <p class="copyright" v-if="activeTab === 'external_ai'">Мероприятие взято с сайта <a href="https://codenrock.com" target="_blank">codenrock</a></p>
+            </div>
 
-            <a
-              v-else
-              :href="event.external_url || '#'"
-              target="_blank"
-              class="action_btn external_btn"
-            >
-              На сайт ↗
-            </a>
           </div>
         </div>
       </div>
 
       <!-- Заглушка, если во вкладке пока пусто -->
       <div class="empty_state" v-else>
-        {{ isAutoLoading ? 'ИИ-агент подбирает мероприятия с внешних площадок...' : 'В этой категории пока нет актуальных событий для вашей группы.' }}
+        {{ isAutoLoading ? 'Не удалось загрузить мероприятия' : 'В этой категории пока нет актуальных событий для вашей группы.' }}
       </div>
 
       <!-- Кнопка перехода в полный каталог -->
       <button type="button" class="all_events_btn" @click="handleViewAll">
-        Все мероприятия университета →
+        Все мероприятия университета 
       </button>
     </aside>
 
@@ -141,6 +143,9 @@ const props = defineProps({
   }
 })
 
+
+
+
 const emit = defineEmits(['register', 'open-event', 'view-all', 'refresh'])
 
 watch(
@@ -151,13 +156,6 @@ watch(
     }
   }
 )
-
-const roleEvents = computed(() => {
-  if (props.userRole === 'teacher') {
-    return props.filter_events.filter((e) => (e.source_type || 'university') === 'university')
-  }
-  return props.filter_events
-})
 
 
 const isDrawerOpen = ref(false)
@@ -189,6 +187,18 @@ const categoryNames = {
   conference: 'Конференция'
 }
 
+const roleEvents = computed(() => {
+  const list = Array.isArray(props.filter_events) ? props.filter_events : []
+  const published = list.filter((ev) => String(ev?.status || '').trim().toLowerCase() !== 'draft')
+  if (props.userRole === 'teacher') {
+    return published.filter((e) => (e.source_type || 'university') === 'university')
+  }
+  return published
+})
+
+const filteredList = computed(() => {
+  return roleEvents.value.filter((e) => (e.source_type || 'university') === activeTab.value)
+})
 
 
 const registeredEventIds = computed(() => {
@@ -199,10 +209,6 @@ function isRegistered(eventId) {
   return registeredEventIds.value.has(eventId)
 }
 
-
-const filteredList = computed(() => {
-  return roleEvents.value.filter((e) => (e.source_type || 'university') === activeTab.value)
-})
 
 
 function handleOpen(eventId) {
@@ -222,6 +228,35 @@ function handleViewAll() {
 </script>
 
 <style lang="css" scoped>
+.external_footer
+{
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  a
+  {
+    width: 30%;
+
+  }
+
+  .copyright
+  {
+    color: rgb(151, 151, 151);
+    font-size: 12px;
+    a
+    {
+      text-decoration: none;
+      color: rgb(143, 142, 142);
+
+      &:hover
+      {
+        color: rgb(123, 123, 123);
+      }
+    }
+  }
+}
+
+
 .events_drawer_wrapper {
   position: fixed;
   top: 98px;

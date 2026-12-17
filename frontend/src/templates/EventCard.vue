@@ -5,7 +5,7 @@
       <nav class="mirea-breadcrumbs">
         <a href="#" @click.prevent="$emit('back')">Домашняя страница</a>
         <span>/</span>
-        <a href="#" @click.prevent="$emit('back')">Мероприятия</a>
+        <a rel="noopener noreferrer" href="#" @click.prevent="$emit('back')">Мероприятия</a>
         <span>/</span>
         <span class="current">{{ event.title }}</span>
       </nav>
@@ -162,7 +162,7 @@
 
                   <div v-else-if="child.type === 'document'" class="resource-row">
                     <span class="pdf-badge">PDF</span>
-                    <a :href="child.props?.url || '#'" target="_blank" class="mirea-link">{{ child.props?.text || 'Документ.pdf' }}</a>
+                    <a rel="noopener noreferrer" :href="sanitizeUrl(child.props?.url) || '#'" target="_blank" class="mirea-link">{{ child.props?.text || 'Документ.pdf' }}</a>
                   </div>
 
                   <div v-else-if="child.type === 'img'">
@@ -171,7 +171,7 @@
 
                   <div v-else-if="child.type === 'link'" class="resource-row">
                     <span class="url-badge">URL</span>
-                    <a :href="child.props?.url || '#'" target="_blank" class="mirea-link">{{ child.props?.text || child.props?.url }}</a>
+                    <a rel="noopener noreferrer" :href="sanitizeUrl(child.props?.url) || '#'" target="_blank" class="mirea-link">{{ child.props?.text || child.props?.url }}</a>
                   </div>
                 </div>
               </div>
@@ -256,7 +256,7 @@
             <!-- 5. Документ PDF -->
             <div v-else-if="el.type === 'document'" class="resource-row">
               <span class="pdf-badge">PDF</span>
-              <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
+              <a rel="noopener noreferrer" :href="sanitizeUrl(el.props?.url) || '#'" target="_blank" class="mirea-link">
                 {{ el.props?.text || 'Положение_о_мероприятии.pdf' }}
               </a>
             </div>
@@ -269,7 +269,7 @@
             <!-- 7. Внешняя ссылка -->
             <div v-else-if="el.type === 'link'" class="resource-row">
               <span class="url-badge">URL</span>
-              <a :href="el.props?.url || '#'" target="_blank" class="mirea-link">
+              <a rel="noopener noreferrer" :href="sanitizeUrl(el.props?.url) || '#'" target="_blank" class="mirea-link">
                 {{ el.props?.text || el.props?.url }}
               </a>
             </div>
@@ -284,6 +284,16 @@
 
 <script setup>
 import { ref, computed } from 'vue'
+
+
+const sanitizeUrl = (url) => {
+  if (!url) return ''
+  const clean = String(url).trim()
+  if (clean.startsWith('https://') || clean.startsWith('http://') || clean.startsWith('/')) {
+    return clean
+  }
+  return '#'
+}
 
 const props = defineProps({
   event: { type: Object, required: true },
@@ -329,14 +339,23 @@ const parsedStructure = computed(() => {
   return typeof raw === 'object' ? raw : null
 })
 
+const ALLOWED_CSS_PROPS = new Set([
+  'color', 'background-color', 'background', 'border', 'border-radius',
+  'padding', 'margin', 'font-size', 'font-weight', 'text-align',
+  'box-shadow', 'max-width', 'width', 'min-height', 'flex', 'gap'
+])
+
 const parseCustomCss = (cssString) => {
   if (!cssString) return {}
   const styleObj = {}
-  cssString.split(';').forEach((rule) => {
-    const [prop, val] = rule.split(':')
-    if (prop && val) {
-      styleObj[prop.trim()] = val.trim()
-    }
+  String(cssString).split(';').forEach((rule) => {
+    const colonIdx = rule.indexOf(':')
+    if (colonIdx === -1) return
+    const prop = rule.slice(0, colonIdx).trim().toLowerCase()
+    const val = rule.slice(colonIdx + 1).trim()
+    if (!ALLOWED_CSS_PROPS.has(prop) || !val) return
+    if (/url\s*\(|expression\s*\(|javascript:|@import/i.test(val)) return
+    styleObj[prop] = val
   })
   return styleObj
 }
@@ -347,7 +366,7 @@ const navPos = computed(() => pageStyle.value.navPosition || 'top')
 
 const pageWrapperStyle = computed(() => ({
   backgroundColor: pageStyle.value.backgroundColor || 'transparent',
-  backgroundImage: pageStyle.value.backgroundImage ? `url(${pageStyle.value.backgroundImage})` : 'none',
+  backgroundImage: pageStyle.value.backgroundImage ? `url(${sanitizeUrl(pageStyle.value.backgroundImage)})` : 'none',
   backgroundSize: 'cover',
   backgroundPosition: 'center',
   padding: pageStyle.value.backgroundColor ? '20px' : '0',

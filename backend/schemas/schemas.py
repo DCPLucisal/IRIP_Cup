@@ -1,6 +1,8 @@
 
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
+import re
+from pydantic import field_validator
 
 
 class UserOut(BaseModel):
@@ -45,10 +47,12 @@ class EventCreate(BaseModel):
     is_banner: bool = False
     is_team_event: bool = False
     max_team_size: int = 1
+    status: str = "published"
 
 class EventOut(EventCreate):
     id: int
     structure_json: Optional[Any] = None
+    status: str = "published"
 
     class Config:
         from_attributes = True
@@ -83,3 +87,26 @@ class AIParseRequest(BaseModel):
 
 class AIGenerateTextRequest(BaseModel):
     keywords: str 
+
+
+
+def strip_html(text: str | None) -> str | None:
+    if not text:
+        return text
+    # Вырезаем любые HTML-теги (<script>, <iframe> и т.д.) до сохранения в БД
+    return re.sub(r"<[^>]*?>", "", text).strip()
+
+class EventCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=250)
+    category: str = Field(..., max_length=50)
+    source_type: str = Field(default="university", max_length=30)
+    description: Optional[str] = Field(default=None, max_length=3000)
+    # ... остальные поля без изменений
+
+    @field_validator("title", "description")
+    @classmethod
+    def clean_text_fields(cls, v: Optional[str]) -> Optional[str]:
+        return strip_html(v)
+
+class MoodleSSORequest(BaseModel):
+    token: str

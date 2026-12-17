@@ -79,8 +79,12 @@ export default {
     return apiClient.get('/banners', { params: { user_id: userId, user_group: userGroup } });
   },
   dismissBanner(userId, eventId) {
-    return apiClient.post('/banners/dismiss', { user_id: userId, event_id: eventId });
+    return apiClient.post('/banners/dismiss', {
+      user_id: Number(userId),
+      event_id: Number(eventId)
+    });
   },
+
 
   parseExternalUrl(url) {
     return apiClient.post('/ai/parse-url', { url });

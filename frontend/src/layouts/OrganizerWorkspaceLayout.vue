@@ -44,8 +44,10 @@ const eventMeta = ref({
   category: 'hackathon',
   deadline: '2026-12-30',
   stages_list: 'Регистрация,Отбор,Финал',
-  target_groups: ''
+  target_groups: '',
+  is_banner: true
 })
+
 
 
 const selectedGroups = ref([]) 
@@ -78,7 +80,7 @@ function toggleGroup(group) {
 async function loadEvents() {
   loading.value = true
   try {
-    const res = await api.getEvents({ source_type: 'university' })
+    const res = await api.getEvents({ source_type: 'university', include_drafts: true })
     const all = res.data || []
     events.value = all.filter((e) => (e.source_type || 'university') === 'university')
   } catch (err) {
@@ -88,14 +90,16 @@ async function loadEvents() {
   }
 }
 
+
 const isEditing = ref(false)
+
 
 function openEditConstructor() {
   if (!selectedEvent.value) return
   isEditing.value = true
   eventMeta.value.category = selectedEvent.value.category || 'hackathon'
   eventMeta.value.deadline = selectedEvent.value.deadline || ''
-  selectedGroups.value = Array.isArray(selectedEvent.value.target_groups)
+  eventMeta.value.is_banner = Boolean(selectedEvent.value.is_banner)
     ? selectedEvent.value.target_groups.filter((g) => g !== 'ALL')
     : []
   mode.value = 'create'
@@ -106,14 +110,6 @@ async function openEventDetail(ev) {
   selectedEvent.value = ev
   detailTab.value = 'participants'
   mode.value = 'detail'
-  if (isEditing.value && selectedEvent.value) {
-    const res = await api.updateEvent(selectedEvent.value.id, payload)
-    // Объединяем ответ сервера с отправленным payload на случай если PATCH вернул не все поля
-    selectedEvent.value = { ...selectedEvent.value, ...payload, ...(res.data || {}) }
-    isEditing.value = false
-    await loadEvents()
-    mode.value = 'detail'
-  }
   try {
     const [evRes, partRes] = await Promise.all([
       api.getEventById(ev.id),
@@ -137,9 +133,7 @@ watch(
   { immediate: true }
 )
 
-
-
-async function handlePublishEvent({ title, structure_json }) {
+async function handlePublishEvent({ title, structure_json, status }) {
   try {
     const payload = {
       title: title || 'Новое мероприятие СДО',
@@ -150,18 +144,23 @@ async function handlePublishEvent({ title, structure_json }) {
       current_stage: eventMeta.value.stages_list.split(',')[0]?.trim() || 'Регистрация',
       target_groups: selectedGroups.value.length ? [...selectedGroups.value] : ['ALL'],
       organizer_id: props.currentUser.id,
-      structure_json
+      structure_json,
+      status: status || 'published',
+      is_banner: Boolean(eventMeta.value.is_banner),
     }
-
     if (isEditing.value && selectedEvent.value) {
       const res = await api.updateEvent(selectedEvent.value.id, payload)
-      selectedEvent.value = res.data
+      const updated = { ...selectedEvent.value, ...payload, ...(res.data || {}) }
+      selectedEvent.value = updated
+      const idx = events.value.findIndex((e) => e.id === updated.id)
+      if (idx !== -1) events.value[idx] = updated
       isEditing.value = false
-      await loadEvents()
       mode.value = 'detail'
     } else {
-      await api.createEvent(payload)
-      await loadEvents()
+      const res = await api.createEvent(payload)
+      if (res.data) {
+        events.value = [res.data, ...events.value]
+      }
       mode.value = 'list'
     }
   } catch (err) {
@@ -264,6 +263,7 @@ onMounted(loadEvents)
             @click="openEventDetail(ev)"
           >
             <div class="card-top">
+              <span v-if="ev.status === 'draft'" class="draft-badge">Черновик</span>
               <span class="cat-badge">{{ ev.category || 'Мероприятие' }}</span>
               <span class="stage-badge">{{ ev.current_stage || 'Регистрация' }}</span>
             </div>
@@ -292,6 +292,10 @@ onMounted(loadEvents)
             <option value="olympiad">Олимпиада</option>
             <option value="conference">Конференция</option>
           </select>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer;">
+            <input type="checkbox" v-model="eventMeta.is_banner" />
+            <span>Вывести в баннер СДО</span>
+          </label>
           <input
             v-model="eventMeta.deadline"
             type="date"
@@ -953,6 +957,16 @@ onMounted(loadEvents)
   text-align: center;
   padding: 8px 0;
 }
+
+.draft-badge {
+   background: #fef3c7; 
+   color: #b45309; 
+   border: 1px solid #fcd34d; 
+   font-size: 11.5px; 
+   font-weight: 700; 
+   padding: 2px 8px; 
+   border-radius: 4px; 
+  }
 
 </style>
 
