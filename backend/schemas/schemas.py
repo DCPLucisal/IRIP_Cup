@@ -38,7 +38,7 @@ class EventCreate(BaseModel):
     source_type: str = "university" 
     description: Optional[str] = None
     html_content: Optional[str] = None
-    structure_json: Optional[Dict[str, Any]] = None
+    structure_json: Optional[Any] = None
     target_groups: List[str] = Field(default_factory=lambda: ["ALL"]) 
     deadline: Optional[str] = None
     stages_list: str = "Регистрация,Отбор,Финал"

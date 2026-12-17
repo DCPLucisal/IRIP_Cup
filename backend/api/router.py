@@ -57,9 +57,11 @@ def get_events(
     category: Optional[str] = None,
     source_type: Optional[str] = None,
     user_group: Optional[str] = None,
+    include_drafts: bool = False,
     db: Session = Depends(get_db)
 ):
-    return DBRepository.get_all_events(db, category, source_type, user_group)
+    return DBRepository.get_all_events(db, category, source_type, user_group, include_drafts)
+
 
 @router.get("/events/{event_id}", response_model=schemas.EventOut)
 def get_event_detail(event_id: int, db: Session = Depends(get_db)):
