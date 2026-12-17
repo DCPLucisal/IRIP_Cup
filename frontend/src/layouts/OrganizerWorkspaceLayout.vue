@@ -136,10 +136,7 @@ async function handlePublishEvent({ title, structure_json, status }) {
   try {
     const basePayload = {
       title: title || 'Новое мероприятие СДО',
-<<<<<<< HEAD
-      description: 'Мероприятие создано в визуальном конструкторе СДО Университета.',
-=======
->>>>>>> 02380a9 (изменен элемент)
+      description: 'Мероприятие создано в визуальном конструкторе СДО РТУ МИРЭА.',
       category: eventMeta.value.category,
       deadline: eventMeta.value.deadline || null,
       target_groups: selectedGroups.value.length ? [...selectedGroups.value] : ['ALL'],
